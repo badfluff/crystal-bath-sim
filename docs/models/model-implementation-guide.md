@@ -1,0 +1,320 @@
+# Bath model implementation guide (for an implementing agent)
+
+*Version 1, 21 Dec 2026. Audience: an AI coding agent implementing the plant models of the `bathsim` simulator. Background and reasoning live in the companion docs; this file is the spec. Where this file and the background docs disagree, this file wins. Where this file and the roadmap's interface definitions (roadmap §4.2, §5) disagree on a signature, the roadmap wins; adapt the signatures and keep the behavior.*
+
+Read first, in this order:
+1. `docs/plan/crystal-bath-simulator-roadmap.md` §4 (interfaces, package layout) and §5 (public API).
+2. `docs/models/model-A-theoretical.md` (physics, assumptions, parameter derivations).
+3. `docs/models/model-B-data-driven.md` and `docs/models/model-B-rough-constants.md` (empirical models, fitted numbers).
+
+---
+
+## 0. Scope
+
+Implement **seven named models** in `bathsim/models/`, register them, and give each a test suite. Also implement the shared pieces they need: the parameter-set files, the input-delay contract, and a fitting entry point for the empirical models.
+
+| Registry name | Family | Kind | States | One-line purpose |
+|---|---|---|---|---|
+| `theoretical_4node` | Physics | Continuous | plate, water, probe, tote air | **Default physics model.** Full lumped energy balance for the beaker-on-hot-plate-inside-a-closed-tote setup |
+| `theoretical_3node` | Physics | Continuous | plate, water, probe | Same, but the beaker sees the room directly (no tote). For an open-bench setup or to measure how much the tote matters |
+| `theoretical_1node` | Physics | Continuous | water | Teaching and test baseline: one heat capacity, one loss resistance, heater straight into the water. Has a closed-form solution |
+| `empirical_fopdt` | Data-driven | Continuous + delay | 1 | First-order-plus-dead-time fit. Kept because classic tuning rules use it; known to fit this plant poorly |
+| `empirical_sopdt` | Data-driven | Continuous + delay | 2 | **Default data-driven model.** Two lags (plate, water) plus a short delay, fitted to logs. Ships with constants from session 5 |
+| `empirical_sopdt_tote` | Data-driven | Continuous + delay | 3 | `empirical_sopdt` plus a third slow state for the tote air drifting toward room. Unfitted until tote-air data exists |
+| `empirical_arx` | Data-driven | Discrete | n_a + n_b history | Black-box difference equation fitted by linear least squares. Optional; implement last |
+
+**Models vs. parameter sets.** A *model* is code (equations). A *parameter set* is a TOML file of numbers for one model (`configs/models/<model>__<set>.toml`). Calibrating `theoretical_4node` against data produces a new parameter set such as `theoretical_4node__fit_2027-01-05.toml`, not a new model. The GUI lists both levels: model, then parameter set.
+
+---
+
+## 1. Shared conventions (apply to every model)
+
+### 1.1 Units and naming
+- SI units except temperatures in °C. Time in seconds.
+- Every parameter name ends with its unit: `_W`, `_s`, `_J_per_K`, `_K_per_W`, `_W_per_K`, `_C`, `_L`, `_m2`, `_W_per_kPa`. Dimensionless parameters have no suffix (`eps`).
+- State and output names use the vocabulary `T_plate`, `T_water`, `T_probe`, `T_tote`, `T_room`. Empirical internal states are `x1`, `x2`, `x3`.
+
+### 1.2 Inputs
+- `u_heater_W`: heater power in watts, already converted from duty by the actuator (`P_rated_W × duty` for the averaged actuator, or `P_rated_W × on` for exact PWM). Models never see duty.
+- `env`: external conditions at time t. Models read `env.T_room` (°C) and `env.stirrer_on` (bool). If the roadmap's `env` is a callable or carries more fields, adapt; do not let a model read anything else from the world.
+- **Dead time:** a model with pure delay sets the class attribute or param-derived property `input_delay_s`. The **run loop** keeps the FIFO and passes the delayed watts as `u_heater_W`. Models must never implement their own delay buffer. Before t = `input_delay_s`, the run loop supplies the `u_before_start_W` value from `InitialConditions` (default 0 W, or the steady-state watts when starting "at steady state").
+
+### 1.3 Outputs
+`outputs(x, params)` returns a dict. Required for every model: `T_probe`. Also return everything below that the model knows:
+
+| Key | Meaning |
+|---|---|
+| `T_probe` | Temperature the probe reports, before quantization and noise (those belong to the sensor block) |
+| `T_water` | Bulk water temperature ("truth" for metrics) |
+| `T_plate`, `T_tote` | Internal temperatures, where modeled |
+| `P_loss_W` | Total heat leaving the water (all paths), where modeled |
+| `P_into_water_W` | Heat entering the water from the plate, where modeled |
+
+Empirical models return only `T_probe` (and `T_water = T_probe` is **not** allowed; leave it out).
+
+### 1.4 Parameters
+- Each model has a `Params` dataclass. Every field uses the roadmap's `Param` metadata: default, unit, min, max, log-scale flag, one-line doc, and **`source`** (free text: "first principles, see model-A §4", "fit session_5 2026-12-21", "measured: weighed water").
+- Derived quantities (for example `C_water_J_per_K` from volume) are properties, not fields, so the GUI can't set them inconsistently.
+- `validate()` must flag: any value outside [min, max]; any resistance, capacity or time constant ≤ 0; `theta_s` larger than 600 s.
+
+### 1.5 Initial conditions
+`initial_state(params, init)` supports three modes from `InitialConditions`:
+
+| Mode | Meaning | Required fields |
+|---|---|---|
+| `"rest"` | Everything at room temperature, heater has been off for a long time | `T_room` |
+| `"steady"` | Steady state holding a given probe temperature with constant heater power | `T_probe`, `T_room`. The model solves for the watts (via `hold_power`) and the matching state |
+| `"explicit"` | Caller gives the state vector by name | dict of state name → value; missing names are an error |
+
+Each model must implement `"rest"` and `"explicit"`. `"steady"` is required for every model that implements `hold_power`.
+
+### 1.6 Optional capabilities
+
+| Capability | Who implements it | Contract |
+|---|---|---|
+| `linearize(x_op, params) -> (A, B, C, D)` | All continuous models | Inputs ordered `[u_heater_W, T_room, P_stir_W]` (empirical models: `[u_heater_W, T_room]`), output `T_probe`. Exact for linear models. Delay is **not** included; it is reported by `input_delay_s` |
+| `hold_power(T_probe, T_room, params) -> W` | All continuous models | Steady-state heater watts that hold the probe at `T_probe`. Used for feedforward and for `"steady"` init. Must agree with a long simulation to 0.01 W |
+| `numba_derivatives()` | Physics models (Stage 5) | Return an `@njit` function with the same math. Keep plain-float arithmetic in `derivatives` so this is a copy, not a rewrite |
+
+### 1.7 Registration
+Each model module registers itself with the model registry under the names in §0, with a one-sentence description (use the "one-line purpose" column). `theoretical_3node` may be the same class as `theoretical_4node` with `include_tote=False` fixed; it must still appear as its own registry entry with its own default parameter set.
+
+---
+
+## 2. Physics models
+
+### 2.1 `theoretical_4node`
+
+**What it represents.** A 1 L lidded glass beaker of stirred water on a 180 W hot plate, both inside a closed plastic tote in a room. Heat path: heater → plate → water → tote air → room, plus a direct plate → tote air leak. The probe is a stainless DS18B20 lagging the water.
+
+**States:** `("T_plate", "T_water", "T_probe", "T_tote")`.
+
+**Equations** (°C, W, J/K, K/W):
+
+```
+P_stir   = P_stir_W if env.stirrer_on else 0
+Q_pw     = (T_plate − T_water) / R_plate_water_K_per_W
+Q_pt     = (T_plate − T_tote)  / R_plate_tote_K_per_W
+Q_wt     = (T_water − T_tote)  / R_water_tote_K_per_W
+Q_rad    = eps · 5.670e-8 · A_rad_m2 · ((T_water+273.15)^4 − (T_tote+273.15)^4)   if radiation == "explicit" else 0
+Q_evap   = k_evap_W_per_kPa · p_sat_kPa(T_water)
+Q_tr     = (T_tote − env.T_room) / R_tote_room_K_per_W
+
+C_plate · dT_plate/dt = u_heater_W − Q_pw − Q_pt
+C_water · dT_water/dt = Q_pw − Q_wt − Q_rad − Q_evap + P_stir
+tau_probe · dT_probe/dt = T_water − T_probe
+C_tote  · dT_tote/dt  = Q_wt + Q_rad + Q_evap + Q_pt − Q_tr
+```
+
+`p_sat_kPa(T) = 0.61094 · exp(17.625·T / (T + 243.04))` (Magnus formula, kPa, T in °C).
+
+Energy bookkeeping: the evaporated heat condenses inside the tote, so it reappears in the tote equation. Nothing else leaves the system except `Q_tr`.
+
+**Parameters** (defaults are first-principles estimates from model-A §4; ranges are the GUI slider limits):
+
+| Name | Default | Min | Max | Doc |
+|---|---|---|---|---|
+| `V_water_L` | 1.0 | 0.2 | 2.0 | Liquid volume |
+| `rho_liquid_kg_per_L` | 1.0 | 0.9 | 1.6 | Density (salt solutions are denser) |
+| `c_liquid_J_per_kgK` | 4186 | 2500 | 4200 | Specific heat (salt solutions are lower) |
+| `C_beaker_J_per_K` | 210 | 0 | 600 | Glass beaker + stir bar |
+| `C_plate_J_per_K` | 500 | 100 | 2000 | Plate top + element |
+| `C_tote_J_per_K` | 3000 | 500 | 20000 | Tote air + inner walls + hot plate base |
+| `R_plate_water_K_per_W` | 0.4 | 0.05 | 2.0 | Plate → glass bottom → water |
+| `R_plate_tote_K_per_W` | 3.0 | 0.5 | 20 | Plate rim/housing → tote air |
+| `R_water_tote_K_per_W` | 2.0 | 0.5 | 10 | Beaker walls + lid → tote air (includes linearized radiation unless `radiation="explicit"`) |
+| `R_tote_room_K_per_W` | 0.4 | 0.05 | 3.0 | Tote walls → room |
+| `tau_probe_s` | 10 | 0.5 | 60 | Probe thermal lag |
+| `P_stir_W` | 2.0 | 0 | 10 | Stirrer heat reaching the water |
+| `k_evap_W_per_kPa` | 0.02 | 0 | 3.0 | Evaporation. Lidded ≈ 0.02; open beaker ≈ 1 to 2 (rough) |
+| `eps` | 0.9 | 0 | 1 | Emissivity (only used when `radiation="explicit"`) |
+| `A_rad_m2` | 0.047 | 0 | 0.2 | Radiating area, beaker side + top |
+
+Derived: `C_water_J_per_K = V_water_L · rho · c_liquid + C_beaker_J_per_K` (default 4396).
+
+**Options** (part of `Params`, shown as dropdowns): `radiation ∈ {"lumped", "explicit"}` (default `"lumped"`), `include_tote` (fixed `True` for this registry name).
+
+**Known calibration hint (do not apply silently):** the rough data fit (model-B-rough-constants §6) says total losses are about 0.78 W/K, versus about 0.66 W/K from these defaults, probably through the plate housing. Ship the first-principles defaults as `theoretical_4node__first_principles.toml`. A calibrated set comes later from `fit()`.
+
+**Capabilities:** `linearize` (exact when `radiation="lumped"` and `k_evap = 0`; otherwise linearize Q_rad and Q_evap about `x_op`), `hold_power`, later `numba_derivatives`.
+
+`hold_power` for this model: set all derivatives to zero and solve the linear system for `u_heater_W` with `T_probe = T_water = target`. With evaporation or explicit radiation, use a 1-D root find on `u_heater_W`.
+
+**Tests (must pass):**
+1. *Energy conservation.* Set `R_tote_room = 1e9`. Heat at 100 W for 600 s. The sum of `C_i · ΔT_i` over all four nodes equals 100 × 600 J ± 0.1 %, plus stirrer energy.
+2. *Decay to room.* Start at 60/55/55/35 °C, heater off, stirrer off, room 20 °C. After 48 h every state is within 0.05 °C of 20 and no state ever goes below 20 − 1e-6.
+3. *Steady state.* `hold_power(50, 20)` applied as constant input from `"steady"` init keeps `T_probe` within 0.001 °C of 50 for 10 h.
+4. *Linearization.* With lumped radiation and `k_evap = 0`, RK4 at dt = 0.1 s matches `expm(A·t)` propagation to 1e-6 °C over 2 h of a step input.
+5. *Order of magnitude vs. data* (sanity, loose): from `"rest"` at 20.6 °C, 180 W for 12 min gives a final heating rate between 1.5 and 2.6 °C/min, and the slow eigenvalue of `A` corresponds to a time constant between 1 and 4 h. (Reference values with the defaults: time constants of about 10 s, 160 s, 15 min and 2.3 h; rate about 1.8 °C/min.)
+
+### 2.2 `theoretical_3node`
+
+**What it represents.** The same beaker and plate on an open bench. No tote: the beaker and plate lose heat to the room directly.
+
+**States:** `("T_plate", "T_water", "T_probe")`.
+
+**Equations:** §2.1 with `T_tote` replaced by `env.T_room` everywhere and the tote equation removed. `R_plate_tote` and `R_water_tote` are renamed `R_plate_room_K_per_W` and `R_water_room_K_per_W` (same defaults). `C_tote_J_per_K` and `R_tote_room_K_per_W` are absent.
+
+**Tests:** 1 to 4 from §2.1 adapted (energy test: set both room resistances to 1e9). Plus: *tote limit*: `theoretical_4node` with `R_tote_room = 1e-4` and `C_tote = 1` matches `theoretical_3node` to 0.01 °C over a 2 h step.
+
+### 2.3 `theoretical_1node`
+
+**What it represents.** The simplest possible bath: all heat capacity in the water, heater power straight into it, one loss resistance to the room, probe reads the water exactly. Not realistic (no lag), but it has an exact solution, so it validates solvers.
+
+**States:** `("T_water",)`. `T_probe = T_water`.
+
+```
+C_water · dT_water/dt = u_heater_W − (T_water − env.T_room) / R_water_room_K_per_W
+```
+
+**Parameters:** `C_water_J_per_K` (default 4400, min 500, max 20000), `R_water_room_K_per_W` (default 1.28, min 0.1, max 10).
+
+**Tests:** for constant input P from T0, `T(t) = T_room + P·R + (T0 − T_room − P·R)·exp(−t / (R·C))`. RK4 at dt = 1 s matches to 1e-6 °C over 10 h; Euler at dt = 1 s matches to 0.01 °C. This model is the reference for the solver test suite.
+
+---
+
+## 3. Data-driven models
+
+All three continuous empirical models are **chains of first-order lags in deviation from room temperature**, driven by delayed heater watts:
+
+```
+inp = K_K_per_W · u_heater_W(t − theta_s)          # delay applied by the run loop
+x1' = (inp − x1) / tau1_s
+x2' = (x1 − x2) / tau2_s                            # SOPDT and up
+x3' = ...                                           # see §3.3
+T_probe = env.T_room + x_last                       # (§3.3 differs)
+```
+
+`input_delay_s = theta_s`. State meaning is "degrees above room contributed by this stage". These states are not physical temperatures; do not name them as if they were.
+
+`hold_power(T_probe, T_room) = (T_probe − T_room) / K_K_per_W` for FOPDT and SOPDT.
+
+`"steady"` init: all `x_i = T_probe − T_room`, and `u_before_start_W = hold_power(...)`.
+
+### 3.1 `empirical_fopdt`
+
+**What it represents.** The textbook first-order-plus-dead-time process model. One lag, one delay, one gain.
+
+**States:** `("x1",)`.
+
+| Name | Default | Min | Max | Source |
+|---|---|---|---|---|
+| `K_K_per_W` | 1.552 | 0.2 | 5 | fit session_5, 2026-12-21 |
+| `tau1_s` | 8205 | 100 | 50000 | fit session_5 |
+| `theta_s` | 120 | 0 | 600 | fit session_5 |
+
+**Note to include in its registry description:** "Fits this plant poorly (RMS 0.58 °C on session 5). Use for comparison with tuning rules, not for controller design."
+
+**Tests:** step response matches `K·P·(1 − exp(−(t−θ)/τ))` for t > θ and exactly 0 before θ, to 1e-6 °C (this also tests the run loop's delay FIFO).
+
+### 3.2 `empirical_sopdt` (default data-driven model)
+
+**What it represents.** Second-order-plus-dead-time: a fast lag (the hot plate charging up, about 3 min), a slow lag (the water heating against its losses, about 1.8 h), and a short delay (probe + conversion, about 10 s). Found from the data with no physical assumptions beyond linearity.
+
+**States:** `("x1", "x2")`. `T_probe = env.T_room + x2`.
+
+| Name | Default | Min | Max | Source |
+|---|---|---|---|---|
+| `K_K_per_W` | 1.278 | 0.2 | 5 | fit session_5, 2026-12-21 |
+| `tau1_s` | 167.3 | 5 | 3000 | fit session_5 |
+| `tau2_s` | 6368 | 500 | 50000 | fit session_5 |
+| `theta_s` | 10 | 0 | 600 | grid search session_5 |
+
+Ship as `configs/models/empirical_sopdt__session5_2026-12-21.toml`.
+
+**Golden regression test (important).** Load `data/logs/session_5.csv` with `load_log`; resample to 1 s (temperature: linear interpolation; duty: previous-value hold); watts = duty × 180; `"rest"` init with `T_room = 20.62`; run open-loop `replay` with the averaged actuator and **no** sensor quantization. Required: RMS error ≤ 0.03 °C, max error ≤ 0.15 °C, simulated peak within 0.1 °C of 54.88 °C. (The reference implementation in `research/analysis/fit.py` gets 0.025 / 0.11 / 54.85 using exact first-order discretization per 1 s step.)
+
+**Second regression test.** `data/logs/session_4.csv`, `"explicit"` init with `x2 = 50.63 − 23.57`, `x1 = 37.61`, `T_room = 23.57`: RMS ≤ 0.035 °C.
+
+### 3.3 `empirical_sopdt_tote`
+
+**What it represents.** `empirical_sopdt` plus the slow warming of the tote air. When the bath is held hot for hours, the air around the beaker warms up, so the bath's "effective room" drifts upward. The data hint at this (session 4 fits best with an "effective room" of 23.6 °C while the room was probably about 20 °C), but there's no tote-air log to fit it yet.
+
+**States:** `("x1", "x2", "x3")`, where `x3` is the tote air's rise above room.
+
+```
+x1' = (K · u_heater_W(t − θ) − x1) / tau1_s
+x2' = (x1 + x3 − x2) / tau2_s            # water stage sees room + tote rise
+x3' = (alpha · x2 − x3) / tau3_s         # tote warms toward a fraction alpha of the water rise
+T_probe = env.T_room + x2
+outputs also: T_tote_est = env.T_room + x3
+```
+
+| Name | Default | Min | Max | Source |
+|---|---|---|---|---|
+| `K_K_per_W` | 1.278 | 0.2 | 5 | copied from empirical_sopdt |
+| `tau1_s` | 167.3 | 5 | 3000 | copied |
+| `tau2_s` | 6368 | 500 | 50000 | copied |
+| `theta_s` | 10 | 0 | 600 | copied |
+| `alpha` | 0.0 | 0 | 0.9 | **unfitted**; 0 makes this identical to `empirical_sopdt` |
+| `tau3_s` | 1800 | 60 | 50000 | **unfitted** guess (tote time constant, model-A §4) |
+
+With `alpha > 0`, the steady-state gain becomes `K / (1 − alpha)`; when this model is fitted, `K` must be refitted jointly. `hold_power = (T_probe − T_room)·(1 − alpha) / K`.
+
+**Tests:** with `alpha = 0` it matches `empirical_sopdt` exactly (1e-9 °C). With `alpha = 0.3`, the 48 h steady state matches `hold_power`. Fit tests wait for tote-air data.
+
+### 3.4 `empirical_arx` (optional; implement last)
+
+**What it represents.** A pure black-box difference equation at a fixed sample time, fitted in one linear least-squares solve. Useful for comparison and for a signals-and-systems write-up on z-domain models.
+
+**Kind:** `DiscreteModel`, `native_dt = 1.0` s (configurable at fit time only).
+
+```
+y[k] = T_probe[k] − T_room
+y[k] = −a1·y[k−1] − … − a_na·y[k−na] + b1·u[k−nk] + … + b_nb·u[k−nk−nb+1]
+```
+
+States: the last `na` values of y and the last `nk + nb − 1` values of u, named `y_1 … y_na`, `u_1 …`. `input_delay_s = 0` (the delay is `nk` inside the model). Params: `na`, `nb`, `nk` (integers, set at fit time, not GUI sliders), coefficient arrays `a`, `b`, `native_dt`.
+
+`step(x, u, env, dt, params)` must raise if `dt ≠ native_dt`. The run loop handles this by stepping discrete models at their native rate.
+
+**Fit:** build the regression matrix from resampled logs; solve with `numpy.linalg.lstsq`; select `(na, nb, nk)` over na, nb ∈ {1, 2, 3}, nk ∈ {0 … 30} by **simulation** RMS on validation runs (not one-step error). Reject any fit with a pole outside the unit circle.
+
+**Tests:** fitting to data generated by `empirical_sopdt` (sampled at 1 s, no noise) recovers a model whose simulated response matches to 0.01 °C; all poles inside the unit circle.
+
+---
+
+## 4. Fitting (the `sysid` package)
+
+One entry point used by `api.fit` for every model:
+
+```python
+fit(model_name, runs: list[MeasuredRun], *,
+    free: list[str],                    # param names to fit; others fixed at the starting set
+    start: ParamSet | None = None,
+    per_run_free: list[str] = ["T_room"],  # fitted separately for each run (also: initial plate/x1 state)
+    grid: dict[str, list[float]] | None = None,  # e.g. {"theta_s": [0, 5, ..., 60]}: brute-force outer loop
+    validate_on: list[MeasuredRun] = [],
+) -> FitResult
+```
+
+Requirements:
+- **Simulation error**, not one-step-ahead error: replay each run's logged watts through the model from its initial state and minimize Σ (simulated − measured)² over all samples, using `scipy.optimize.least_squares` with bounds from the `Param` metadata and `x_scale` set to the parameter magnitudes.
+- Preprocessing via `load_log` + resample to 1 s (temperature linear, duty zero-order hold); duty → watts with `P_rated_W`.
+- Delay parameters are fitted by `grid`, never by the gradient optimizer (the cost isn't smooth in θ).
+- A run starting at rest gets `"rest"` init with `T_room` either given or fitted. A run starting hot gets `"explicit"` init with the first measured temperature and the remaining states fitted.
+- `FitResult` contains: fitted `ParamSet` (with `source` filled in), per-run fitted values, train and validation RMS / max error / peak error per run, residual arrays, the Jacobian-based standard errors (labeled "optimistic"), and `.save_toml(path)`.
+- Works for the physics models too (grey-box calibration). For `theoretical_4node` the recommended `free` list is `["C_plate_J_per_K", "R_plate_water_K_per_W", "R_plate_tote_K_per_W", "R_water_tote_K_per_W", "tau_probe_s"]`, with volume measured, not fitted.
+
+**Acceptance:** `fit("empirical_sopdt", [session_5], free=["K_K_per_W","tau1_s","tau2_s"], grid={"theta_s":[0,5,10,15,20,30]})` reproduces K = 1.28 ± 0.02, τ₁ = 167 ± 10 s, τ₂ = 6370 ± 150 s, θ = 10 s.
+
+---
+
+## 5. Things not to do
+
+- Don't put quantization, sensor noise or the 0.75 s conversion timing in any model; that's the sensor block.
+- Don't put duty, PWM or `P_rated` inside a model; that's the actuator.
+- Don't let a model read the controller, the setpoint or wall-clock time.
+- Don't implement delay inside `derivatives`; use `input_delay_s`.
+- Don't silently change shipped default parameters. A new fit is a new parameter-set file.
+- Don't treat `session_15.csv`, `session_2.csv` or `pid_logs1.csv` as training data; their setups are unknown (model-B-rough-constants §5). They may appear in exploratory notebooks only.
+
+## 6. Order of work
+
+1. `theoretical_1node` + its exact-solution test (validates the solver interface).
+2. `empirical_fopdt`, `empirical_sopdt` + the delay FIFO in the run loop + golden test on session 5.
+3. `theoretical_4node` / `theoretical_3node` + tests 1 to 5.
+4. `fit()` + acceptance test; calibrated parameter set for `theoretical_4node` against session 5 and 4.
+5. `empirical_sopdt_tote` (structure and tests now; fitting once tote-air data exists).
+6. `empirical_arx`.
+7. A short `docs/models/` page per model, generated from this file's "What it represents" text plus the parameter table, so the GUI can show it as help.

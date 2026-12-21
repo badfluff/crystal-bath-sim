@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bath log viewer</title>
+<meta name="claude:search" content="An interactive viewer for water bath temperature logs. Pick one or more logged runs to plot temperature, target, heater power and heating rate on linked, zoomable time axes, and drop in new CSV logs. It looks like a lab control panel with a file list beside stacked plots.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#1f2327);--ink:light-dark(#0b0d0f,#eef1f3);--mute:light-dark(#4d5760,#9aa5ae);--line:light-dark(#b9c2c9,#30363c);--red:#e8251a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:14px max(16px,2vw) 10px;border-top:6px solid var(--ink)}
+h1{font:700 clamp(24px,3vw,34px)/1.05 "Inter Tight",Inter,sans-serif;margin:0}
+header p{margin:0;color:var(--mute)}
+main{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:12px;padding:0 max(16px,2vw) 16px}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
+aside,section{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px}
+h2{font:600 15px/1.2 "Inter Tight",Inter,sans-serif;margin:4px 0 8px}
+ul{list-style:none;margin:0;padding:0}
+li label{display:flex;gap:10px;align-items:center;padding:7px 6px;border-radius:4px;cursor:pointer;min-height:44px}
+li label:hover{background:light-dark(#eef1f3,#262b30)}
+li input{width:18px;height:18px;accent-color:var(--red);flex:none}
+.sw{width:14px;height:14px;border-radius:3px;flex:none}
+.nm{font-weight:600;overflow-wrap:anywhere}
+.mt{color:var(--mute);font-size:13px}
+.nopow .nm::after{content:" · no power column";font-weight:400;color:var(--mute);font-size:13px}
+.ctl{display:grid;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.ctl label{display:flex;justify-content:space-between;gap:10px;align-items:center}
+select,input[type=number]{font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--ink);min-height:40px}
+input[type=number]{width:90px}
+.ctl input[type=checkbox]{width:18px;height:18px;accent-color:var(--red)}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 14px;border:1px solid var(--ink);border-radius:4px;background:var(--ink);color:var(--panel);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+#drop{margin-top:14px;padding:12px;border:2px dashed var(--line);border-radius:6px;text-align:center;color:var(--mute);font-size:13px}
+#drop.on{border-color:var(--red);color:var(--ink)}
+#plot{width:100%;height:min(78vh,820px);min-height:520px}
+#msg{color:var(--mute);margin:0 0 6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mute)}
+#read{margin-top:8px;font-size:14px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Bath log viewer</h1>
+  <p>Tick runs to plot them. Drag on a plot to zoom, double-click to reset. All plots share the time axis.</p>
+</header>
+<main>
+  <aside>
+    <h2>Logged runs</h2>
+    <ul id="list"><li class="mt">Loading the file list…</li></ul>
+    <div class="ctl">
+      <label for="xmode">Time axis
+        <select id="xmode"><option value="el">Minutes from start</option><option value="clock">Clock time</option></select>
+      </label>
+      <label for="win">Rate smoothing (s)<input id="win" type="number" min="5" max="600" step="5" value="60"></label>
+      <label for="rate">Show heating rate (°C/min)<input id="rate" type="checkbox" checked></label>
+      <label for="pid">Show PID terms (if logged)<input id="pid" type="checkbox"></label>
+      <button id="none" type="button">Clear selection</button>
+    </div>
+    <div id="drop">Drop a CSV log here (or <label for="file" style="text-decoration:underline;cursor:pointer">choose a file</label>) to add it to the list. It stays in this browser tab only.<input id="file" type="file" accept=".csv,text/csv" multiple hidden></div>
+  </aside>
+  <section>
+    <p id="msg">Loading the plotting library…</p>
+    <div id="plot"></div>
+    <div id="read"></div>
+    <div class="scroll">
+      <table id="stats"><thead><tr><th>Run</th><th>Start (UTC)</th><th>Length</th><th>Sample</th><th>Temp range</th><th>Mean power</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+</main>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script>
+{
+const pal=["#257de0","#f47230","#00b894","#f2a600","#ee7fac","#008a17","#6a4ce2","#ec4647","#5b6770","#8a5a2b"];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let runs=[], cache={}, sel=new Set(["session_5","session_4"]);
+try{const s=JSON.parse(localStorage.getItem("bathsel")||"null");if(Array.isArray(s))sel=new Set(s)}catch(e){}
+
+function rateOf(t,T,win){ // least-squares slope over a centred window, °C/min
+  const n=t.length,out=new Array(n).fill(null);let a=0,b=0;
+  for(let i=0;i<n;i++){
+    while(t[i]-t[a]>win/2)a++;
+    if(b<i)b=i; while(b+1<n&&t[b+1]-t[i]<=win/2)b++;
+    const m=b-a+1;if(m<5)continue;
+    let st=0,sT=0;for(let k=a;k<=b;k++){st+=t[k];sT+=T[k]}
+    const mt=st/m,mT=sT/m;let num=0,den=0;
+    for(let k=a;k<=b;k++){const d=t[k]-mt;num+=d*(T[k]-mT);den+=d*d}
+    out[i]=den>0?num/den*60:null;
+  }
+  return out;
+}
+async function load(r){
+  if(cache[r.slug])return cache[r.slug];
+  const res=await fetch("data/"+r.slug+".json");
+  cache[r.slug]=await res.json();return cache[r.slug];
+}
+function drawList(){
+  $("list").innerHTML=runs.map((r,i)=>`<li class="${r.has_power?"":"nopow"}"><label><input type="checkbox" data-s="${esc(r.slug)}" ${sel.has(r.slug)?"checked":""}><span class="sw" style="background:${pal[i%pal.length]}"></span><span><span class="nm">${esc(r.file)}</span><br><span class="mt">${esc(r.start.slice(0,10))} · ${esc(r.dur_min)} min · ${esc(r.Tmin)}–${esc(r.Tmax)} °C</span></span></label></li>`).join("");
+}
+async function draw(){
+  try{localStorage.setItem("bathsel",JSON.stringify([...sel]))}catch(e){}
+  const chosen=runs.map((r,i)=>({r,c:pal[i%pal.length]})).filter(o=>sel.has(o.r.slug));
+  if(!window.Plotly){$("msg").textContent="The plotting library didn't load. Check your connection and reload.";return}
+  $("msg").textContent=chosen.length?"":"Tick a run on the left to plot it.";
+  const showRate=$("rate").checked, showPid=$("pid").checked, win=Math.max(5,+$("win").value||60), clock=$("xmode").value==="clock";
+  const rows=["T","P"];if(showRate)rows.push("R");if(showPid)rows.push("I");
+  const ax={};rows.forEach((k,i)=>ax[k]=i?"y"+(i+1):"y");
+  const tr=[],body=[];
+  for(const {r,c} of chosen){
+    const d=await load(r);
+    const x=clock?d.t.map(s=>new Date(Date.parse(r.start)+s*1000)):d.t.map(s=>s/60);
+    tr.push({x,y:d.T,name:r.file+" temp",type:"scattergl",mode:"lines",line:{color:c,width:1.8},yaxis:ax.T,legendgroup:r.slug,hovertemplate:"%{y:.3f} °C<extra>"+esc(r.file)+"</extra>"});
+    if(d.target)tr.push({x,y:d.target.map(v=>v>0?v:null),name:r.file+" target",type:"scattergl",mode:"lines",line:{color:c,width:1.2,dash:"dash"},yaxis:ax.T,legendgroup:r.slug,showlegend:false,hovertemplate:"target %{y} °C<extra></extra>"});
+    if(d.power)tr.push({x,y:d.power.map(v=>v*100),name:r.file+" power",type:"scattergl",mode:"lines",line:{color:c,width:1.2,shape:"hv"},yaxis:ax.P,legendgroup:r.slug,showlegend:false,hovertemplate:"%{y:.1f} %<extra>"+esc(r.file)+"</extra>"});
+    if(showRate)tr.push({x,y:rateOf(d.t,d.T,win),name:r.file+" rate",type:"scattergl",mode:"lines",line:{color:c,width:1.2},yaxis:ax.R,legendgroup:r.slug,showlegend:false,hovertemplate:"%{y:.3f} °C/min<extra>"+esc(r.file)+"</extra>"});
+    if(showPid)for(const [k,dash] of [["pterm","solid"],["iterm","dot"],["dterm","dashdot"]])if(d[k])tr.push({x,y:d[k],name:r.file+" "+k,type:"scattergl",mode:"lines",line:{color:c,width:1,dash},yaxis:ax.I,legendgroup:r.slug,showlegend:false,hovertemplate:k+" %{y:.4f}<extra>"+esc(r.file)+"</extra>"});
+    const pw=d.power?(d.power.reduce((a,b)=>a+b,0)/d.power.length*100).toFixed(1)+" %":"not logged";
+    body.push(`<tr><td><span class="sw" style="display:inline-block;vertical-align:-2px;margin-right:6px;background:${c}"></span>${esc(r.file)}</td><td>${esc(r.start.replace("T"," ").slice(0,19))}</td><td>${esc(r.dur_min)} min</td><td>${esc(r.dt)} s</td><td>${esc(r.Tmin)}–${esc(r.Tmax)} °C</td><td>${pw}</td></tr>`);
+  }
+  document.querySelector("#stats tbody").innerHTML=body.join("");
+  const cs=getComputedStyle(document.body), ink=cs.color, grid=cs.getPropertyValue("--line").trim()||"#888";
+  const h={T:3,P:1.3,R:1.3,I:1.3}, tot=rows.reduce((a,k)=>a+h[k],0), gap=0.04;
+  const titles={T:"Temperature (°C)",P:"Heater power (%)",R:"Heating rate (°C/min)",I:"PID terms"};
+  const L={paper_bgcolor:"rgba(0,0,0,0)",plot_bgcolor:"rgba(0,0,0,0)",font:{family:"Inter, system-ui, sans-serif",size:13,color:ink},margin:{l:60,r:12,t:8,b:44},showlegend:false,hovermode:"x unified",dragmode:"zoom",
+    xaxis:{title:clock?"Time (UTC)":"Minutes from start of run",gridcolor:grid,zeroline:false,anchor:ax[rows[rows.length-1]]}};
+  let top=1;
+  rows.forEach((k,i)=>{const span=(1-gap*(rows.length-1))*h[k]/tot;const key=i?"yaxis"+(i+1):"yaxis";
+    L[key]={title:{text:titles[k],font:{size:12}},domain:[Math.max(0,top-span),top],gridcolor:grid,zeroline:k==="R"||k==="I",zerolinecolor:grid};
+    if(k==="P")L[key].range=[-3,103];
+    top-=span+gap;});
+  rows.forEach((k,i)=>{tr.filter(t=>t.yaxis===ax[k]).forEach(t=>t.xaxis="x")});
+  Plotly.react("plot",tr,L,{responsive:true,displaylogo:false,scrollZoom:false,modeBarButtonsToRemove:["lasso2d","select2d","toImage"]});
+  $("read").textContent=chosen.length?"Dashed lines are the target. A target of 0 means the controller had no target (shown as a gap). Power is the commanded duty, not the relay state.":"";
+}
+function parseCsv(text,name){
+  const lines=text.trim().split(/\r?\n/), head=lines[0].split(",").map(s=>s.trim());
+  const ix=k=>head.indexOf(k), ti=ix("timestamp"), Ti=ix("temperature");
+  if(ti<0||Ti<0)throw new Error("needs timestamp and temperature columns");
+  const gi=ix("target"), pi=ix("heating_power")>=0?ix("heating_power"):ix("heatingPower");
+  const rows=lines.slice(1).map(l=>l.split(",")).filter(c=>c.length>=head.length&&c[ti]);
+  const p=s=>Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(s)?s:s+"Z");
+  const t0=p(rows[0][ti]);const d={t:[],T:[]};if(gi>=0)d.target=[];if(pi>=0)d.power=[];
+  for(const [k,c] of [["pterm","pterm"],["iterm","iterm"],["dterm","dterm"]])if(ix(c)>=0)d[k]=[];
+  for(const c of rows){d.t.push((p(c[ti])-t0)/1000);d.T.push(+c[Ti]);if(gi>=0)d.target.push(+c[gi]);if(pi>=0)d.power.push(+c[pi]);for(const k of ["pterm","iterm","dterm"])if(d[k])d[k].push(+c[ix(k)])}
+  const dts=d.t.slice(1).map((v,i)=>v-d.t[i]).sort((a,b)=>a-b);
+  const slug="local_"+name.replace(/\W+/g,"_")+"_"+Date.now();
+  cache[slug]=d;
+  return {file:name,slug,start:new Date(t0).toISOString(),rows:rows.length,dur_min:+(d.t[d.t.length-1]/60).toFixed(1),dt:+(dts[dts.length>>1]||0).toFixed(2),Tmin:Math.min(...d.T),Tmax:Math.max(...d.T),has_power:pi>=0};
+}
+async function addFiles(files){
+  for(const f of files){try{const r=parseCsv(await f.text(),f.name);runs.push(r);sel.add(r.slug)}catch(e){$("msg").textContent=f.name+": "+e.message}}
+  drawList();draw();
+}
+$("list").addEventListener("change",e=>{const s=e.target.dataset.s;if(!s)return;e.target.checked?sel.add(s):sel.delete(s);draw()});
+for(const id of ["xmode","win","rate","pid"])$(id).addEventListener("change",draw);
+$("none").addEventListener("click",()=>{sel.clear();drawList();draw()});
+const dz=$("drop");
+dz.addEventListener("dragover",e=>{e.preventDefault();dz.classList.add("on")});
+dz.addEventListener("dragleave",()=>dz.classList.remove("on"));
+dz.addEventListener("drop",e=>{e.preventDefault();dz.classList.remove("on");addFiles([...e.dataTransfer.files])});
+$("file").addEventListener("change",e=>addFiles([...e.target.files]));
+const mo=new MutationObserver(()=>draw());mo.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+fetch("data/index.json").then(r=>r.json()).then(ix=>{runs=ix;drawList();draw()}).catch(()=>{$("list").innerHTML='<li class="mt">Couldn\u2019t load the file list.</li>'});
+}
+</script>
+</body>
+</html>
