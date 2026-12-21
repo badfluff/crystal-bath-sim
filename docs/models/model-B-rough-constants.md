@@ -1,6 +1,6 @@
 # Model B: rough constants from the existing logs
 
-*21 Dec 2026. First-pass numbers from old, unstructured logs, meant to get the simulator started. They will be replaced once the structured tests with the new tote-air sensor are done. Scripts that reproduce every number are in [`/analysis/`](../../analysis/).*
+*21 Dec 2026. First-pass numbers from old, unstructured logs, meant to get the simulator started. They will be replaced once the structured tests with the new tote-air sensor are done. Scripts that reproduce every number are in [`/analysis/`](../../research/analysis/).*
 
 ## Result
 
