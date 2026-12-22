@@ -1,6 +1,6 @@
 # Bath model implementation guide (for an implementing agent)
 
-*Version 1, 21 Dec 2026. Audience: an AI coding agent implementing the plant models of the `bathsim` simulator. Background and reasoning live in the companion docs; this file is the spec. Where this file and the background docs disagree, this file wins. Where this file and the roadmap's interface definitions (roadmap §4.2, §5) disagree on a signature, the roadmap wins; adapt the signatures and keep the behavior.*
+*Version 2, 21 Dec 2026 (adds `empirical_sopdt_measured_tote`). Audience: an AI coding agent implementing the plant models of the `bathsim` simulator. Background and reasoning live in the companion docs; this file is the spec. Where this file and the background docs disagree, this file wins. Where this file and the roadmap's interface definitions (roadmap §4.2, §5) disagree on a signature, the roadmap wins; adapt the signatures and keep the behavior.*
 
 Read first, in this order:
 1. `docs/plan/crystal-bath-simulator-roadmap.md` §4 (interfaces, package layout) and §5 (public API).
@@ -11,7 +11,7 @@ Read first, in this order:
 
 ## 0. Scope
 
-Implement **seven named models** in `bathsim/models/`, register them, and give each a test suite. Also implement the shared pieces they need: the parameter-set files, the input-delay contract, and a fitting entry point for the empirical models.
+Implement **eight named models** in `bathsim/models/`, register them, and give each a test suite. Also implement the shared pieces they need: the parameter-set files, the input-delay contract, and a fitting entry point for the empirical models.
 
 | Registry name | Family | Kind | States | One-line purpose |
 |---|---|---|---|---|
@@ -19,7 +19,8 @@ Implement **seven named models** in `bathsim/models/`, register them, and give e
 | `theoretical_3node` | Physics | Continuous | plate, water, probe | Same, but the beaker sees the room directly (no tote). For an open-bench setup or to measure how much the tote matters |
 | `theoretical_1node` | Physics | Continuous | water | Teaching and test baseline: one heat capacity, one loss resistance, heater straight into the water. Has a closed-form solution |
 | `empirical_fopdt` | Data-driven | Continuous + delay | 1 | First-order-plus-dead-time fit. Kept because classic tuning rules use it; known to fit this plant poorly |
-| `empirical_sopdt` | Data-driven | Continuous + delay | 2 | **Default data-driven model.** Two lags (plate, water) plus a short delay, fitted to logs. Ships with constants from session 5 |
+| `empirical_sopdt` | Data-driven | Continuous + delay | 2 | **Default data-driven model until tote-air data exists.** Two lags (plate, water) plus a short delay, fitted to logs. Ships with constants from session 5. Short-horizon: trustworthy for about 1 h open loop, or inside a feedback loop |
+| `empirical_sopdt_measured_tote` | Data-driven | Continuous + delay | 2 (measured mode) or 3 (modeled mode) | `empirical_sopdt` with the **measured tote-air temperature as a second input**, plus a companion tote model for forward simulation. **Becomes the default data-driven model once Tests 1 and 2 provide tote-air logs** |
 | `empirical_sopdt_tote` | Data-driven | Continuous + delay | 3 | `empirical_sopdt` plus a third slow state for the tote air drifting toward room. Unfitted until tote-air data exists |
 | `empirical_arx` | Data-driven | Discrete | n_a + n_b history | Black-box difference equation fitted by linear least squares. Optional; implement last |
 
@@ -36,7 +37,7 @@ Implement **seven named models** in `bathsim/models/`, register them, and give e
 
 ### 1.2 Inputs
 - `u_heater_W`: heater power in watts, already converted from duty by the actuator (`P_rated_W × duty` for the averaged actuator, or `P_rated_W × on` for exact PWM). Models never see duty.
-- `env`: external conditions at time t. Models read `env.T_room` (°C) and `env.stirrer_on` (bool). If the roadmap's `env` is a callable or carries more fields, adapt; do not let a model read anything else from the world.
+- `env`: external conditions at time t. Models read `env.T_room` (°C), `env.stirrer_on` (bool) and, only for `empirical_sopdt_measured_tote` in measured mode, `env.T_tote` (°C: the logged tote-air temperature during a replay, interpolated linearly; `None` when no log is attached). If the roadmap's `env` is a callable or carries more fields, adapt; do not let a model read anything else from the world.
 - **Dead time:** a model with pure delay sets the class attribute or param-derived property `input_delay_s`. The **run loop** keeps the FIFO and passes the delayed watts as `u_heater_W`. Models must never implement their own delay buffer. Before t = `input_delay_s`, the run loop supplies the `u_before_start_W` value from `InitialConditions` (default 0 W, or the steady-state watts when starting "at steady state").
 
 ### 1.3 Outputs
@@ -207,7 +208,7 @@ T_probe = env.T_room + x_last                       # (§3.3 differs)
 
 **Tests:** step response matches `K·P·(1 − exp(−(t−θ)/τ))` for t > θ and exactly 0 before θ, to 1e-6 °C (this also tests the run loop's delay FIFO).
 
-### 3.2 `empirical_sopdt` (default data-driven model)
+### 3.2 `empirical_sopdt` (default data-driven model until tote-air data exists)
 
 **What it represents.** Second-order-plus-dead-time: a fast lag (the hot plate charging up, about 3 min), a slow lag (the water heating against its losses, about 1.8 h), and a short delay (probe + conversion, about 10 s). Found from the data with no physical assumptions beyond linearity.
 
@@ -253,7 +254,79 @@ With `alpha > 0`, the steady-state gain becomes `K / (1 − alpha)`; when this m
 
 **Tests:** with `alpha = 0` it matches `empirical_sopdt` exactly (1e-9 °C). With `alpha = 0.3`, the 48 h steady state matches `hold_power`. Fit tests wait for tote-air data.
 
-### 3.4 `empirical_arx` (optional; implement last)
+### 3.4 `empirical_sopdt_measured_tote`
+
+**What it represents.** The bath loses heat to the air inside the tote, and that air warms up over tens of minutes to hours. `empirical_sopdt` can't see that, so it drifts by several degrees over long runs (see `docs/models/tote-air-effect.md`: up to about 4.8 °C after 10 h in simulation, with hold power about 20 % off). This model treats the tote-air temperature as a **second input**, measured by the tote DS18B20. That makes the tote a measured disturbance instead of a hidden state, so the model can be fitted from short runs. For forward simulation (no log to replay), a small companion model predicts the tote air from the water temperature and heater power.
+
+**Modes** (a `Params` dropdown, `tote_source`):
+
+| Mode | Tote air comes from | States | Use for |
+|---|---|---|---|
+| `"measured"` | `env.T_tote` (logged trace) | `("x1", "x2")` | Replaying real logs; fitting the water part |
+| `"modeled"` (default for simulation) | Companion model state `x3` | `("x1", "x2", "x3")` | Any simulation without a logged tote trace (sweeps, GUI, multi-day recipes) |
+
+`validate()` must report an error if `tote_source="measured"` and the scenario has no tote-air trace.
+
+**Equations** (all states are degrees above room):
+
+```
+inp   = K_K_per_W · u_heater_W(t − theta_s)             # delay from the run loop
+r     = env.T_tote − env.T_room     if tote_source == "measured"
+        x3                          if tote_source == "modeled"
+x1'   = (inp − x1) / tau1_s                             # plate stage
+x2'   = (x1 + beta · r − x2) / tau2_s                   # water stage, losing heat to tote air rather than room
+x3'   = (gamma · x2 + delta_K_per_W · u_heater_W − x3) / tau_tote_s   # companion tote model (modeled mode only)
+T_probe = env.T_room + x2
+outputs: T_probe; T_tote_est = env.T_room + r
+```
+
+`beta` ≈ 1 means the water "sees" the tote air as its surroundings. `gamma` is how much the tote warms per degree of water rise; `delta` is the direct leak from the hot plate into the tote air. The companion uses undelayed watts (the plate leaks heat into the tote without going through the probe).
+
+**Parameters.** No real tote-air data exists yet, so the defaults are **placeholders from the simulation study** (`research/analysis/tote2.py`), not fits. Each one's `source` must say so.
+
+| Name | Default | Min | Max | Source |
+|---|---|---|---|---|
+| `K_K_per_W` | 1.10 | 0.2 | 5 | placeholder (simulation study) |
+| `tau1_s` | 163 | 5 | 3000 | placeholder; matches the session 5 fit |
+| `tau2_s` | 5960 | 500 | 50000 | placeholder (simulation study) |
+| `theta_s` | 10 | 0 | 600 | session 5 fit |
+| `beta` | 1.0 | 0 | 1.5 | placeholder (simulation study: 1.07) |
+| `gamma` | 0.25 | 0 | 0.9 | placeholder (model-A estimate: tote 5 to 10 °C above room at 50 °C) |
+| `delta_K_per_W` | 0.0 | 0 | 0.5 | placeholder |
+| `tau_tote_s` | 1800 | 60 | 50000 | placeholder (model-A §4) |
+| `tote_source` | `"modeled"` | | | `"measured"` or `"modeled"` |
+
+Ship as `configs/models/empirical_sopdt_measured_tote__placeholder.toml`, clearly labeled as unfitted. Fitted sets come from Tests 1 and 2.
+
+**`hold_power`** (modeled mode; in measured mode use the current measured tote rise `r`):
+
+```
+modeled:  x2 = T_probe − T_room;   u = x2 · (1 − beta·gamma) / (K + beta·delta)
+measured: u = (x2 − beta · r) / K
+```
+
+`validate()` must reject `beta · gamma ≥ 1` (the steady state would not exist).
+
+**`"steady"` init:** modeled mode: `x2 = T_probe − T_room`, `u = hold_power`, `x3 = gamma·x2 + delta·u`, `x1 = K·u`. Measured mode: `x2 = T_probe − T_room`, `x1 = x2 − beta·r` (r from the trace at t0), `u_before_start_W = x1 / K`.
+
+**`linearize`:** inputs `[u_heater_W, T_room]` in modeled mode; `[u_heater_W, T_room, T_tote]` in measured mode. Exact (the model is linear).
+
+**Fitting (two steps, then joint):**
+1. *Water part,* measured mode: fit `K, tau1_s, tau2_s, beta` (θ by grid) by simulation error on `T_probe`, driving the model with logged watts **and the logged tote trace**. Short runs (Test 1) are enough.
+2. *Companion,* fit `gamma, delta_K_per_W, tau_tote_s` by simulation error on `T_tote`, driving `x3` with the **logged** water rise and logged watts.
+3. *Joint check,* modeled mode: simulate both together from the logged watts only and report `T_probe` error on a run not used in steps 1 and 2 (Test 2 or Test 3). Optionally refine all parameters jointly on that run, with the step 1 and 2 values as the starting point.
+
+`fit()` (§5) needs one addition for this: `targets: list[str]` (default `["T_probe"]`) so step 2 can fit against `T_tote`, plus support for logged inputs beyond heater watts (`MeasuredRun` must carry `T_tote` and `T_room` columns when present).
+
+**Tests:**
+1. *Reduces to SOPDT:* measured mode with `env.T_tote ≡ env.T_room` gives exactly the same output as `empirical_sopdt` with the same K, τ₁, τ₂, θ (1e-9 °C). The same holds in modeled mode with `gamma = delta = 0`.
+2. *Steady state:* modeled mode with `hold_power(50, 20)` as constant input from `"steady"` init stays within 0.001 °C of 50 for 48 h.
+3. *Synthetic identifiability (the key test):* generate data with `theoretical_4node` using `C_tote_J_per_K = 12000` (slow tote), driven by session 5's logged watts. Fit step 1 on that 1 h of synthetic `T_probe` + `T_tote`. Then predict a 10 h run (20 min at 180 W, then constant hold watts) in measured mode: RMS ≤ 0.3 °C (reference: 0.175 °C in `research/analysis/tote2.py`). `empirical_sopdt` fitted the same way must do worse than 3 °C max on the same test. That confirms the test actually exercises the tote.
+4. *validate():* rejects measured mode with no trace, and rejects `beta·gamma ≥ 1`.
+
+**Acceptance on real data (after Tests 1 and 2):** fitted on Test 1, it predicts Test 2's `T_probe` in modeled mode with RMS ≤ 0.5 °C over the whole night, and hold powers at 35/45/60 °C within 10 %.
+
+### 3.5 `empirical_arx` (optional; implement last)
 
 **What it represents.** A pure black-box difference equation at a fixed sample time, fitted in one linear least-squares solve. Useful for comparison and for a signals-and-systems write-up on z-domain models.
 
@@ -315,6 +388,7 @@ Requirements:
 2. `empirical_fopdt`, `empirical_sopdt` + the delay FIFO in the run loop + golden test on session 5.
 3. `theoretical_4node` / `theoretical_3node` + tests 1 to 5.
 4. `fit()` + acceptance test; calibrated parameter set for `theoretical_4node` against session 5 and 4.
-5. `empirical_sopdt_tote` (structure and tests now; fitting once tote-air data exists).
-6. `empirical_arx`.
-7. A short `docs/models/` page per model, generated from this file's "What it represents" text plus the parameter table, so the GUI can show it as help.
+5. `empirical_sopdt_measured_tote` (structure, tests 1 to 4 now; the `targets` option in `fit()`; real fitting once Tests 1 and 2 are logged).
+6. `empirical_sopdt_tote` (structure and tests now; fitting on runs of 6 h or more).
+7. `empirical_arx`.
+8. A short `docs/models/` page per model, generated from this file's "What it represents" text plus the parameter table, so the GUI can show it as help.
