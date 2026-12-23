@@ -98,7 +98,7 @@ Q_pw     = (T_plate − T_water) / R_plate_water_K_per_W
 Q_pt     = (T_plate − T_tote)  / R_plate_tote_K_per_W
 Q_wt     = (T_water − T_tote)  / R_water_tote_K_per_W
 Q_rad    = eps · 5.670e-8 · A_rad_m2 · ((T_water+273.15)^4 − (T_tote+273.15)^4)   if radiation == "explicit" else 0
-Q_evap   = k_evap_W_per_kPa · p_sat_kPa(T_water)
+Q_evap   = k_evap_W_per_kPa · (p_sat_kPa(T_water) − rh_surround · p_sat_kPa(T_tote))
 Q_tr     = (T_tote − env.T_room) / R_tote_room_K_per_W
 
 C_plate · dT_plate/dt = u_heater_W − Q_pw − Q_pt
@@ -108,6 +108,8 @@ C_tote  · dT_tote/dt  = Q_wt + Q_rad + Q_evap + Q_pt − Q_tr
 ```
 
 `p_sat_kPa(T) = 0.61094 · exp(17.625·T / (T + 243.04))` (Magnus formula, kPa, T in °C).
+
+Evaporation is driven by the vapor-pressure *difference* between the water surface and the surrounding air, so it vanishes when the water is at the tote-air temperature and the air is saturated (`rh_surround = 1`, the default: a closed tote holding a warm beaker of water is humid). With `rh_surround < 1`, the water settles slightly *below* its surroundings at equilibrium. That is the real wet-bulb effect, small with a lid on.
 
 Energy bookkeeping: the evaporated heat condenses inside the tote, so it reappears in the tote equation. Nothing else leaves the system except `Q_tr`.
 
@@ -128,6 +130,7 @@ Energy bookkeeping: the evaporated heat condenses inside the tote, so it reappea
 | `tau_probe_s` | 10 | 0.5 | 60 | Probe thermal lag |
 | `P_stir_W` | 2.0 | 0 | 10 | Stirrer heat reaching the water |
 | `k_evap_W_per_kPa` | 0.02 | 0 | 3.0 | Evaporation. Lidded ≈ 0.02; open beaker ≈ 1 to 2 (rough) |
+| `rh_surround` | 1.0 | 0 | 1 | Relative humidity of the air the beaker sees (tote air, or room for `theoretical_3node`). 1.0 = saturated closed tote |
 | `eps` | 0.9 | 0 | 1 | Emissivity (only used when `radiation="explicit"`) |
 | `A_rad_m2` | 0.047 | 0 | 0.2 | Radiating area, beaker side + top |
 
@@ -143,7 +146,7 @@ Derived: `C_water_J_per_K = V_water_L · rho · c_liquid + C_beaker_J_per_K` (de
 
 **Tests (must pass):**
 1. *Energy conservation.* Set `R_tote_room = 1e9`. Heat at 100 W for 600 s. The sum of `C_i · ΔT_i` over all four nodes equals 100 × 600 J ± 0.1 %, plus stirrer energy.
-2. *Decay to room.* Start at 60/55/55/35 °C, heater off, stirrer off, room 20 °C. After 48 h every state is within 0.05 °C of 20 and no state ever goes below 20 − 1e-6.
+2. *Decay to room.* Start at 60/55/55/35 °C, heater off, stirrer off, room 20 °C, default `rh_surround = 1` (with the default `k_evap`, not zero). After 48 h every state is within 0.05 °C of 20 and no state ever goes below 20 − 1e-6.
 3. *Steady state.* `hold_power(50, 20)` applied as constant input from `"steady"` init keeps `T_probe` within 0.001 °C of 50 for 10 h.
 4. *Linearization.* With lumped radiation and `k_evap = 0`, RK4 at dt = 0.1 s matches `expm(A·t)` propagation to 1e-6 °C over 2 h of a step input.
 5. *Order of magnitude vs. data* (sanity, loose): from `"rest"` at 20.6 °C, 180 W for 12 min gives a final heating rate between 1.5 and 2.6 °C/min, and the slow eigenvalue of `A` corresponds to a time constant between 1 and 4 h. (Reference values with the defaults: time constants of about 10 s, 160 s, 15 min and 2.3 h; rate about 1.8 °C/min.)
