@@ -7,7 +7,7 @@
     Q_pt     = (T_plate − T_tote)  / R_plate_tote
     Q_wt     = (T_water − T_tote)  / R_water_tote
     Q_rad    = eps·σ·A_rad·((T_water+273.15)⁴ − (T_tote+273.15)⁴)   if radiation == "explicit"
-    Q_evap   = k_evap · p_sat(T_water)
+    Q_evap   = k_evap · (p_sat(T_water) − rh_surround · p_sat(T_tote))   # net evaporation
     Q_tr     = (T_tote − T_room) / R_tote_room
 
     C_plate · dT_plate/dt = u − Q_pw − Q_pt
@@ -15,7 +15,9 @@
     tau_probe · dT_probe/dt = T_water − T_probe
     C_tote  · dT_tote/dt  = Q_wt + Q_rad + Q_evap + Q_pt − Q_tr
 
-Evaporated heat condenses inside the tote, so it reappears in the tote equation.
+Evaporated heat condenses inside the tote, so it reappears in the tote equation. Evaporation
+is net: with saturated surroundings (``rh_surround = 1``) it stops when water and tote are at
+the same temperature, so the bath settles exactly at ambient.
 
 ``theoretical_3node`` — the same beaker and plate on an open bench: ``T_tote`` is replaced by
 ``T_room`` everywhere and the tote equation is removed.
@@ -85,6 +87,14 @@ class _CommonPhysicsParams(ParamsBase):
     P_stir_W: float = param(2.0, unit="W", min=0, max=10, doc="Stirrer heat into water", source=_FP)
     k_evap_W_per_kPa: float = param(
         0.02, unit="W/kPa", min=0, max=3.0, doc="Evaporation (lidded ~0.02, open ~1-2)", source=_FP
+    )
+    rh_surround: float = param(
+        1.0,
+        unit="",
+        min=0,
+        max=1,
+        doc="Relative humidity of the surroundings (tote air, or room for 3-node)",
+        source="model guide 2.1 (net evaporation)",
     )
     eps: float = param(
         0.9, unit="", min=0, max=1, doc="Emissivity (explicit radiation only)", source=_FP
@@ -157,9 +167,14 @@ def _dq_rad(p: _CommonPhysicsParams, T: float) -> float:
     return 4.0 * p.eps * SIGMA * p.A_rad_m2 * (T + KELVIN) ** 3
 
 
+def _q_evap(p: _CommonPhysicsParams, T_w: float, T_amb: float) -> float:
+    """Net evaporative heat loss: k_evap · (p_sat(T_w) − rh · p_sat(T_amb))."""
+    return p.k_evap_W_per_kPa * (p_sat_kPa(T_w) - p.rh_surround * p_sat_kPa(T_amb))
+
+
 def _water_losses(p: _CommonPhysicsParams, T_w: float, T_amb: float, R_w_amb: float) -> float:
     """Heat leaving the water to its surroundings at T_amb (walls + radiation + evaporation)."""
-    return (T_w - T_amb) / R_w_amb + _q_rad(p, T_w, T_amb) + p.k_evap_W_per_kPa * p_sat_kPa(T_w)
+    return (T_w - T_amb) / R_w_amb + _q_rad(p, T_w, T_amb) + _q_evap(p, T_w, T_amb)
 
 
 def _bracket(f, start: float = 500.0, limit: float = 1e5) -> tuple[float, float]:
@@ -206,7 +221,7 @@ class Theoretical4Node(_PhysicsBase):
         q_pt = (Tp - Tt) / p.R_plate_tote_K_per_W
         q_wt = (Tw - Tt) / p.R_water_tote_K_per_W
         q_rad = _q_rad(p, Tw, Tt)
-        q_evap = p.k_evap_W_per_kPa * p_sat_kPa(Tw)
+        q_evap = _q_evap(p, Tw, Tt)
         q_tr = (Tt - env.T_room) / p.R_tote_room_K_per_W
         p_stir = self._p_stir(env, p)
         return np.array(
@@ -267,13 +282,19 @@ class Theoretical4Node(_PhysicsBase):
         g_pw, g_pt = 1 / p.R_plate_water_K_per_W, 1 / p.R_plate_tote_K_per_W
         g_wt, g_tr = 1 / p.R_water_tote_K_per_W, 1 / p.R_tote_room_K_per_W
         r_w, r_t = _dq_rad(p, Tw), _dq_rad(p, Tt)  # dQrad/dTw and -dQrad/dTt
-        e_w = p.k_evap_W_per_kPa * dp_sat_dT(Tw)
+        e_w = p.k_evap_W_per_kPa * dp_sat_dT(Tw)  # dQevap/dTw
+        e_t = p.k_evap_W_per_kPa * p.rh_surround * dp_sat_dT(Tt)  # -dQevap/dTt
         A = np.array(
             [
                 [-(g_pw + g_pt) / Cp, g_pw / Cp, 0.0, g_pt / Cp],
-                [g_pw / Cw, -(g_pw + g_wt + r_w + e_w) / Cw, 0.0, (g_wt + r_t) / Cw],
+                [g_pw / Cw, -(g_pw + g_wt + r_w + e_w) / Cw, 0.0, (g_wt + r_t + e_t) / Cw],
                 [0.0, 1 / p.tau_probe_s, -1 / p.tau_probe_s, 0.0],
-                [g_pt / Ct, (g_wt + r_w + e_w) / Ct, 0.0, -(g_wt + r_t + g_pt + g_tr) / Ct],
+                [
+                    g_pt / Ct,
+                    (g_wt + r_w + e_w) / Ct,
+                    0.0,
+                    -(g_wt + r_t + e_t + g_pt + g_tr) / Ct,
+                ],
             ]
         )
         B = np.array(
@@ -353,13 +374,14 @@ class Theoretical3Node(_PhysicsBase):
         return self.explicit_state(init)
 
     def linearize(self, x_op, p: Theoretical3NodeParams, T_room_op: float = 20.0):
-        """Jacobian about ``x_op`` (explicit radiation also needs ``T_room_op``)."""
+        """Jacobian about ``x_op`` (explicit radiation and evaporation also use ``T_room_op``)."""
         _, Tw, _ = (float(v) for v in x_op)
         Cp, Cw = p.C_plate_J_per_K, p.C_water_J_per_K
         g_pw, g_pr = 1 / p.R_plate_water_K_per_W, 1 / p.R_plate_room_K_per_W
         g_wr = 1 / p.R_water_room_K_per_W
         r_w, r_r = _dq_rad(p, Tw), _dq_rad(p, T_room_op)
         e_w = p.k_evap_W_per_kPa * dp_sat_dT(Tw)
+        e_r = p.k_evap_W_per_kPa * p.rh_surround * dp_sat_dT(T_room_op)
         A = np.array(
             [
                 [-(g_pw + g_pr) / Cp, g_pw / Cp, 0.0],
@@ -370,7 +392,7 @@ class Theoretical3Node(_PhysicsBase):
         B = np.array(
             [
                 [1 / Cp, g_pr / Cp, 0.0],
-                [0.0, (g_wr + r_r) / Cw, 1 / Cw],
+                [0.0, (g_wr + r_r + e_r) / Cw, 1 / Cw],
                 [0.0, 0.0, 0.0],
             ]
         )

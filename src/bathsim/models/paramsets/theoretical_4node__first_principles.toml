@@ -14,6 +14,7 @@ R_plate_water_K_per_W = 0.4
 tau_probe_s = 10.0
 P_stir_W = 2.0
 k_evap_W_per_kPa = 0.02
+rh_surround = 1.0
 eps = 0.9
 A_rad_m2 = 0.047
 radiation = "lumped"

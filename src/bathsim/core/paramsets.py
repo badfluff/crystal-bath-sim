@@ -64,6 +64,8 @@ def default_search_dirs() -> list[Path]:
 
 
 def _params_cls_for(model: str) -> type[ParamsBase]:
+    import bathsim.models  # noqa: F401  (registers the built-in models)
+
     return MODELS.get(model).Params
 
 
@@ -150,6 +152,8 @@ def default_param_set(model: str, search_dirs: Iterable[Path] | None = None) -> 
     Uses the registry metadata ``default_param_set`` if the model declares one, otherwise
     the ``Params`` dataclass defaults (set name ``"defaults"``).
     """
+    import bathsim.models  # noqa: F401  (registers the built-in models)
+
     entry = MODELS.entry(model)
     name = entry.meta.get("default_param_set")
     if name:
