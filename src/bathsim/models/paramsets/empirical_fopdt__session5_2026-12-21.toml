@@ -1,0 +1,11 @@
+[meta]
+model = "empirical_fopdt"
+set = "session5_2026-12-21"
+source = "FOPDT fit to data/logs/session_5.csv; see docs/models/model-B-rough-constants.md and research/analysis/fit2.py"
+fit_rms_C = 0.58
+created = 2026-12-21
+
+[params]
+K_K_per_W = 1.552
+tau1_s = 8205.0
+theta_s = 120.0
