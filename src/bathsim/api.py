@@ -1,5 +1,86 @@
 """Public API of the backend.
 
-The GUI, CLI scripts and notebooks use this module and nothing else.
-See docs/plan/crystal-bath-simulator-roadmap.md section 5. Filled in from Stage 1 on.
+The GUI, CLI scripts and notebooks use this module and nothing else (roadmap section 5).
+Stage 1 exposes the open-loop pieces; ``Scenario``, ``simulate()`` and ``Session`` arrive in
+Stage 2.
+
+Example::
+
+    from bathsim import api
+    api.list_models()
+    tr = api.run_open_loop("empirical_sopdt", api.InitialConditions.rest(20.6),
+                           api.standard_input(), t_end=7200)
+    tr["T_probe"]
 """
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import bathsim.models  # noqa: F401  (registers built-in models)
+import bathsim.solvers  # noqa: F401  (registers built-in solvers)
+from bathsim.core.issues import Issue, ValidationError
+from bathsim.core.model import Env, InitialConditions, capabilities
+from bathsim.core.openloop import Trajectory, run_open_loop, standard_input
+from bathsim.core.params import ParamInfo, ParamsBase
+from bathsim.core.paramsets import (
+    ParamSet,
+    default_param_set,
+    find_param_set,
+    load_param_set,
+    save_param_set,
+)
+from bathsim.core.paramsets import list_param_sets as _list_param_set_paths
+from bathsim.core.registry import MODELS, SOLVERS, RegistryEntry
+from bathsim.core.signals import PiecewiseConstant
+from bathsim.data.logs import MeasuredRun, load_log
+
+
+def list_models() -> list[RegistryEntry]:
+    """Registered plant models (name, description, metadata such as family)."""
+    return MODELS.list()
+
+
+def list_solvers() -> list[RegistryEntry]:
+    """Registered ODE solvers."""
+    return SOLVERS.list()
+
+
+def list_param_sets(model: str) -> list[Path]:
+    """Parameter-set files available for ``model`` (built-in first, then ./configs/models)."""
+    return _list_param_set_paths(model)
+
+
+def describe(params: ParamsBase) -> list[ParamInfo]:
+    """Every adjustable value of a Params object, with unit, range, docs and source."""
+    return params.describe()
+
+
+def model_capabilities(model: str) -> frozenset[str]:
+    """Optional capabilities (``linearize``, ``hold_power``, ...) of a registered model."""
+    return capabilities(MODELS.get(model)())
+
+
+__all__ = [
+    "Env",
+    "InitialConditions",
+    "Issue",
+    "MeasuredRun",
+    "ParamInfo",
+    "ParamSet",
+    "PiecewiseConstant",
+    "Trajectory",
+    "ValidationError",
+    "default_param_set",
+    "describe",
+    "find_param_set",
+    "list_models",
+    "list_param_sets",
+    "list_solvers",
+    "load_log",
+    "load_param_set",
+    "model_capabilities",
+    "run_open_loop",
+    "save_param_set",
+    "standard_input",
+]
