@@ -22,6 +22,7 @@ Same beaker and plate on an open bench: they lose heat to the room directly (no 
 | `tau_probe_s` | 10 | s | 0.5 | 60 | Probe thermal lag | first principles, model-A §4 |
 | `P_stir_W` | 2 | W | 0 | 10 | Stirrer heat into water | first principles, model-A §4 |
 | `k_evap_W_per_kPa` | 0.02 | W/kPa | 0 | 3 | Evaporation (lidded ~0.02, open ~1-2) | first principles, model-A §4 |
+| `rh_surround` | 1 |  | 0 | 1 | Relative humidity of the surroundings (tote air, or room for 3-node) | model guide 2.1 (net evaporation) |
 | `eps` | 0.9 |  | 0 | 1 | Emissivity (explicit radiation only) | first principles, model-A §4 |
 | `A_rad_m2` | 0.047 | m² | 0 | 0.2 | Radiating area, beaker side + top | first principles, model-A §4 |
 | `radiation` | `lumped` | | | | lumped: radiation folded into the wall resistance; explicit: T⁴ law (choices: lumped, explicit) | |
@@ -40,7 +41,7 @@ Physics models: lumped thermal RC networks of the hot plate, beaker and tote.
     Q_pt     = (T_plate − T_tote)  / R_plate_tote
     Q_wt     = (T_water − T_tote)  / R_water_tote
     Q_rad    = eps·σ·A_rad·((T_water+273.15)⁴ − (T_tote+273.15)⁴)   if radiation == "explicit"
-    Q_evap   = k_evap · p_sat(T_water)
+    Q_evap   = k_evap · (p_sat(T_water) − rh_surround · p_sat(T_tote))   # net evaporation
     Q_tr     = (T_tote − T_room) / R_tote_room
 
     C_plate · dT_plate/dt = u − Q_pw − Q_pt
@@ -48,7 +49,9 @@ Physics models: lumped thermal RC networks of the hot plate, beaker and tote.
     tau_probe · dT_probe/dt = T_water − T_probe
     C_tote  · dT_tote/dt  = Q_wt + Q_rad + Q_evap + Q_pt − Q_tr
 
-Evaporated heat condenses inside the tote, so it reappears in the tote equation.
+Evaporated heat condenses inside the tote, so it reappears in the tote equation. Evaporation
+is net: with saturated surroundings (``rh_surround = 1``) it stops when water and tote are at
+the same temperature, so the bath settles exactly at ambient.
 
 ``theoretical_3node`` — the same beaker and plate on an open bench: ``T_tote`` is replaced by
 ``T_room`` everywhere and the tote equation is removed.
