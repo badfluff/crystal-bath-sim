@@ -1,0 +1,9 @@
+[meta]
+model = "theoretical_1node"
+set = "default"
+source = "model implementation guide 2.3 (teaching defaults, close to the session 5 fit)"
+created = 2026-12-23
+
+[params]
+C_water_J_per_K = 4400.0
+R_water_room_K_per_W = 1.28
