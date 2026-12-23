@@ -90,12 +90,7 @@ def test_4node_energy_conservation():
 
 
 def test_4node_decay_to_room():
-    """Test 2 (with k_evap = 0: see note). All states reach room and never undershoot.
-
-    Note: the evaporation term k_evap·p_sat(T_water) is not zero at room temperature, so
-    with the default k_evap the water settles about 0.08 °C below room (evaporative
-    cooling). The guide's test assumes no such offset, so it runs with k_evap = 0.
-    """
+    """Test 2: all states reach room and never undershoot (default k_evap, rh_surround = 1)."""
     init = InitialConditions.explicit(
         {"T_plate": 60, "T_water": 55, "T_probe": 55, "T_tote": 35}, 20.0
     )
@@ -104,7 +99,7 @@ def test_4node_decay_to_room():
         init,
         0.0,
         48 * 3600.0,
-        params=LINEAR4,
+        params=P4,
         env=Env(T_room=20.0, stirrer_on=False),
         record_dt=60,
     )
@@ -166,7 +161,7 @@ def test_4node_order_of_magnitude_vs_data():
 
 
 def test_4node_linearize_matches_jacobian_nonlinear():
-    p = P4.replace(radiation="explicit", k_evap_W_per_kPa=1.0)
+    p = P4.replace(radiation="explicit", k_evap_W_per_kPa=1.0, rh_surround=0.6)
     x = np.array([70.0, 55.0, 54.0, 30.0])
     env = Env(T_room=21.0)
     A, B, *_ = M4.linearize(x, p)
@@ -212,7 +207,7 @@ def test_3node_decay_to_room():
         init,
         0.0,
         48 * 3600.0,
-        params=LINEAR3,
+        params=P3,
         env=Env(T_room=20.0, stirrer_on=False),
         record_dt=60,
     )
@@ -273,3 +268,27 @@ def test_tote_limit_matches_3node():
         x3 = st3.advance(x3, 180.0, env, k * 300.0, (k + 1) * 300.0)
         worst = max(worst, abs(x4[2] - x3[2]))
     assert worst < 0.01, worst
+
+
+def test_3node_linearize_matches_jacobian_nonlinear():
+    p = P3.replace(radiation="explicit", k_evap_W_per_kPa=1.0, rh_surround=0.6)
+    x, Tr = np.array([70.0, 55.0, 54.0]), 21.0
+    A, B, *_ = M3.linearize(x, p, T_room_op=Tr)
+    h = 1e-5
+
+    def f(xx, T_room):
+        return M3.derivatives(0, xx, 50.0, Env(T_room=T_room), p)
+
+    J = np.column_stack([(f(x + h * e, Tr) - f(x - h * e, Tr)) / (2 * h) for e in np.eye(3)])
+    np.testing.assert_allclose(A, J, rtol=1e-6, atol=1e-12)
+    dTr = (f(x, Tr + h) - f(x, Tr - h)) / (2 * h)
+    np.testing.assert_allclose(B[:, 1], dTr, rtol=1e-6, atol=1e-12)
+
+
+def test_net_evaporation_zero_at_equilibrium():
+    for model, p, x in [
+        (M4, P4.replace(k_evap_W_per_kPa=2.0), np.array([30.0, 30.0, 30.0, 30.0])),
+        (M3, P3.replace(k_evap_W_per_kPa=2.0), np.array([30.0, 30.0, 30.0])),
+    ]:
+        d = model.derivatives(0, x, 0.0, Env(T_room=30.0, stirrer_on=False), p)
+        np.testing.assert_allclose(d, 0.0, atol=1e-15)
