@@ -1,0 +1,13 @@
+[meta]
+controller = "firmware_pid"
+set = "session2_2026-07-15"
+source = "recovered from the logged P, I and D terms in data/logs/session_2.csv"
+created = 2026-12-24
+
+[params]
+Kp = 0.04
+Ki = 0.001
+Kd_rising = 15.0
+Kd_falling = 5.0
+deriv_window_s = 30.0
+integral_band_C = 8.0

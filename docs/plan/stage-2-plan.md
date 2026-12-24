@@ -2,6 +2,8 @@
 
 *Draft 2, 24 Dec 2026. **Status: approved by Tommy 24 Dec 2026, being implemented.***
 *Draft 2 records Tommy's decision that the controller picks **one duty per PWM period** (S2-D1), which also settles how the actuator works (S2-D4).*
+*Progress: M1 (PR 9) merged. M2 done.*
+
 *Read with the [roadmap](crystal-bath-simulator-roadmap.md) (§4 to §6, §8), [architecture](../architecture.md) and the [Stage 1 plan](stage-1-plan.md).*
 
 Items tagged **[S2-Dn]** are decisions for Tommy, each with a recommendation. They are collected in §7. Where this plan differs from the roadmap, this plan wins, and the roadmap has an addendum under each affected stage.

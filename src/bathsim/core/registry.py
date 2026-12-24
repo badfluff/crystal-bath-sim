@@ -104,6 +104,8 @@ SOLVERS: Registry[Any] = Registry("solver")
 SENSORS: Registry[Any] = Registry("sensor")
 #: Actuators (``Actuator`` subclasses).
 ACTUATORS: Registry[Any] = Registry("actuator")
+#: Controllers (``Controller`` subclasses).
+CONTROLLERS: Registry[Any] = Registry("controller")
 
 
 def register_model(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
@@ -124,3 +126,8 @@ def register_sensor(name: str, *, description: str, **meta: Any) -> Callable[[T]
 def register_actuator(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
     """Class decorator registering an actuator in :data:`ACTUATORS`."""
     return ACTUATORS.decorator(name, description=description, **meta)
+
+
+def register_controller(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
+    """Class decorator registering a controller in :data:`CONTROLLERS`."""
+    return CONTROLLERS.decorator(name, description=description, **meta)

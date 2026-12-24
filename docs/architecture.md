@@ -1,6 +1,6 @@
 # Architecture (as built)
 
-*Living document. Updated at the end of each stage. Stage 1 (open-loop core) is done. Stage 2 (closed loop) is in progress: sensors and actuators exist, and the loop that uses them comes next.*
+*Living document. Updated at the end of each stage. Stage 1 (open-loop core) is done. Stage 2 (closed loop) is in progress: sensors, actuators and controllers exist, and the loop that joins them comes next.*
 
 ## Blocks
 
@@ -25,6 +25,8 @@ Stage 2 adds a controller, actuator and sensor in front of the delay line (roadm
 | Solver | `bathsim/solvers/*` (base class in `core/solver.py`) | registry name (`SOLVERS`) |
 | Sensor | `bathsim/sensors/*` (base class in `core/sensor.py`) | registry name (`SENSORS`) |
 | Actuator | `bathsim/actuators/*` (base class in `core/actuator.py`) | registry name (`ACTUATORS`) |
+| Controller | `bathsim/controllers/*` (base class in `core/controller.py`) | registry name (`CONTROLLERS`) |
+| Controller check against a log | `controllers/replay.py` | (internal) |
 | Delay line, signals | `core/signals.py` | (internal) |
 | Open-loop runner | `core/openloop.py` | (internal) |
 | Log loader | `data/logs.py` | (internal) |
@@ -59,6 +61,18 @@ Stage 2 adds a controller, actuator and sensor in front of the delay line (roadm
 [(0.0, 45.0)]
 >>> SlowPWM().power(0.25, 0, 2)
 [(0.0, 180.0), (0.5, 0.0)]
+```
+
+**Controller**: `update(ctx) -> duty`, called once at the start of each PWM period. `reset(initial_duty)` starts a new run, and `telemetry()` exposes internals such as the P, I and D terms. Controllers are the only blocks that remember things between calls, apart from a sensor's random noise.
+
+`ctx` is a `ControlContext`: `t`, `dt`, `setpoint`, `measured`, `readings`, `setpoint_at(t)` and `signals`. Everything in it must also be available on the ESP32, so true water and plate temperatures are never included.
+
+To check a controller against a real run, feed it a log:
+
+```python
+run = api.load_log("data/logs/session_2.csv")
+ps = api.find_param_set("firmware_pid", "session2_2026-07-15")
+out = api.replay_controller(FirmwarePID(ps.params), run)   # compare out.duty with run.duty
 ```
 
 **Env**: `T_room`, `stirrer_on`, and `signals` (a mapping reserved for measured disturbances such as tote-air temperature).
