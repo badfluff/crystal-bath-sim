@@ -1,7 +1,14 @@
 # Crystal Bath Simulator: Plan and Roadmap
 
-*Draft 2, 21 Dec 2026. Draft 1 is kept at `docs/plan/crystal-bath-simulator-roadmap-draft1.md`.*
+*Draft 2.1, 23 Dec 2026 (draft 2: 21 Dec). Draft 1 is kept at `docs/plan/crystal-bath-simulator-roadmap-draft1.md`.*
 *Items tagged **[D-x.y]** are still open for Tommy. Items tagged **[Decided]** are settled.*
+
+**What changed in draft 2.1** (Tommy's decision, 23 Dec)
+- New §3a, **modeling philosophy**: the goal is a robust controller, not a perfect simulator. The physics model's parameters are treated as **ranges**, and controllers are tuned against a **family of models** that all agree with the measured data.
+- **Stage 4 is lighter:** measure the easy quantities, fit only what the data can identify, then stop.
+- **Stage 5 gains a model-ensemble tool** (sample, filter against logs, run controllers across the family), replacing the loose "±20 % robustness runs".
+- **Stage 6 scores controllers on their worst ensemble member.**
+- Stage 1 is done (PRs 1–6), so the loader and data-driven models listed under Stage 4 already exist.
 
 **What changed since draft 1**
 - Recorded your answers to O1–O4 and the clarifying questions (§1).
@@ -65,6 +72,25 @@ The models are being written up in [their own thread](https://claude.ai/code/pro
 Implementation details are in [model-implementation-guide.md](../models/model-implementation-guide.md): seven registry names (`theoretical_4node/3node/1node`, `empirical_fopdt/sopdt/sopdt_tote/arx`), models in code with parameter sets kept separately in `configs/models/<model>__<set>.toml`, `InitialConditions` modes (rest, steady, explicit) with `u_before_start_W` to seed the delay FIFO, and the `fit()` signature. Rough fitted constants are in [model-B-rough-constants.md](../models/model-B-rough-constants.md). Where the guide and this roadmap's §4.2/§5 disagree, this roadmap wins.
 
 This roadmap only constrains them in one way: **both must implement the model interface in §4**, so they're interchangeable in every simulation, sweep and GUI view.
+
+---
+
+## 3a. Modeling philosophy: robust control over a family of models
+
+**The goal is a controller that works on the real bath, not a perfect simulation of it.** The models are tools for getting there, and three facts shape how we use them.
+
+1. **Some physics parameters can't be identified from temperature data, and that's fine.** When the data can't separate two parameters, it's because they produce the same measured temperature. For example, plate heat capacity and plate-to-water resistance only show up as their product, the plate time constant (about 170–200 s). A controller sees only measured temperature, so it can't tell them apart either. The quantities that matter for control are the gain, the lags, the delay, and the slow drifts, and those *are* identifiable.
+2. **A controller tuned against one model is tuned for a plant that doesn't exist.** Tuning against a spread of plausible plants gives margin. This is the core idea of robust control, and the practical counterpart of gain and phase margins.
+3. **The spread must bracket reality,** so it is anchored to measured data rather than invented.
+
+**The model family (built in Stage 5, used from Stage 6):**
+- **Physics members:** sample `theoretical_4node` parameters across physically sensible ranges (each parameter's `Param` min/max, or narrower "plausible" ranges where we have them). Then **keep only the samples that replay the logged sessions acceptably**, for example ≤ 0.3 °C RMS on sessions 4 and 5. The survivors all agree with what has been measured, but differ where the data is silent: multi-hour tote warming, behavior near 80 °C, plate temperature.
+- **Data-driven members:** `empirical_sopdt` (and later `empirical_sopdt_tote` / the measured-tote model) at their fitted values.
+- **What-if variants**, run separately rather than mixed in: different liquid volume, salt-solution properties, open beaker (`k_evap` raised, `rh_surround` lowered), tote lid off (3-node).
+
+**Why keep the physics model at all?** It's the only source of physically sensible behavior outside the logged conditions: the tote slowly warming over a multi-day run, losses that change across 30–80 °C, a different volume or a salt solution. The data-driven model can't make up behavior it never saw.
+
+**What we don't do:** chase every physics parameter with elaborate experiments. A parameter is measured only if it's cheap (water mass, heater watts, beaker weighing for `k_evap`). It's fitted only if the data identifies it. Everything else stays a range.
 
 ---
 
@@ -206,6 +232,7 @@ The design has two layers:
 | `compute_metrics(result, window=None) -> dict` | Overshoot, settling time, RMS error, **rate-tracking error**, ripple, reversal count (§8 Stage 3). |
 | `sweep(scn, grid: dict[path, values], metrics=[...], workers=N) -> SweepResult` | Parameter sweeps, in parallel. |
 | `compare(results, metrics=...)` | Table and aligned signals for overlaying several runs (for example, the same controller on both models). |
+| `make_ensemble(...)`, `load_ensemble(path)`, `run_ensemble(scn, ens, metrics)` | Model family anchored to logged data, and worst-case evaluation across it (§3a, Stage 5). |
 | `load_log(path) -> MeasuredRun` | Reads any of your CSV formats into one normalized type: `t`, temperature, target, duty, optional mode/PID terms. |
 | `replay(scn, run: MeasuredRun, mode="open_loop")` | Drive the model with the **logged heater duty** and compare to the logged temperature. That's the core model-validation tool. `mode="closed_loop"` instead feeds the logged *setpoint* to the scenario's controller. |
 | `fit(scn, runs, params=[...]) -> FitResult` | System identification. Details come from the models thread. |
@@ -301,16 +328,24 @@ Repo (private, on GitHub), `pyproject.toml`, uv, pytest, ruff, the package layou
 - **Deliverable:** full recipe (heat → hold → multi-day ramp) with metrics table.
 - **Decisions:** **[D-3.1]** default thresholds (for example, a reversal counts if it's > 0.05 °C). **[D-3.2]** sliding-window length for rate error.
 
-### Stage 4: Data loading + data-driven model + validation
-Runs in parallel with Stage 3. The details come from the models thread.
-- `load_log` for all your CSV formats; a `MeasuredRun` type.
-- Data-driven model implemented to the same interface.
-- `replay()` both models against held-out logs, and the closed-loop replay with `rotary_pid_port`.
-- **Deliverable:** overlay plots and an error table, theoretical vs. data-driven vs. measured. Model docs updated with fitted values. `docs/experiments.md` with protocols for any new data still needed (for example, a clean open-loop step test inside the closed tote).
+### Stage 4: Light calibration (measure the easy things, fit what's identifiable)
+Runs in parallel with Stage 3. `load_log`, `empirical_fopdt`/`empirical_sopdt` and the golden replays already exist from Stage 1. Per §3a, the aim is "plausible and anchored", not "every parameter pinned".
+- **Measure, don't fit:** water mass (weigh it), real heater power (plug-in power meter; line voltage shifts it a few %), and `k_evap` (weigh the covered beaker before and after a long hold: `k_evap = (grams lost × 2400 J/g ÷ seconds) ÷ mean Δp`). These go into `docs/experiments/test-plan.md` (Test 0 and Test 2).
+- **`fit()`** (spec in the model guide §4): simulation-error least squares over several runs together, delay by grid search. For the physics model, fit only identifiable combinations (plate time constant, plate leak, water-to-tote loss, probe lag) and report which parameters the data can't separate, rather than presenting them as precise.
+- **Validate on held-out runs** (session 4 now, Test 3 later). A fit that matches one run with physically implausible numbers is rejected.
+- Tote-air model variants (`empirical_sopdt_tote`, measured-tote model) once tote-air data exists. A second DS18B20 in the tote air is the single most useful sensor addition.
+- `replay()` closed-loop with `rotary_pid_port` once Stage 2 exists.
+- **Deliverable:** calibrated parameter sets (new TOML files, never code changes), overlay plots and an error table on training vs. held-out runs, and a short "what the data can and can't tell us" note in `docs/models/`.
 
 ### Stage 5: Speed + sweeps
 - Profiling, then faster solvers as **new registry entries** (no model changes): `exact_zoh` (needs `linearize`), `numba_rk4` (needs `numba_derivatives`).
-- Output decimation; `sweep()` with parallel workers; robustness runs with parameters perturbed ±20%, and **running every candidate controller on both models**. A controller that only works on one model isn't trustworthy.
+- Output decimation; `sweep()` with parallel workers.
+- **Model-ensemble tool** (§3a):
+  - `make_ensemble(model, ranges, n, accept=[(run, max_rms_C), ...], seed)` samples parameter sets (uniform or log-uniform per `Param.log`). It keeps those whose open-loop replay of each listed run is within tolerance, and returns the accepted parameter sets with their replay errors, plus how many were rejected.
+  - Ensembles are saved as a folder of parameter-set TOMLs plus a manifest, so the GUI and later sessions can reuse them.
+  - `run_ensemble(scenario, ensemble, metrics)` runs one scenario (controller + profile) across every member, the data-driven models included, in parallel. It reports per-member metrics and the **worst case**.
+- **Targets:** under 50 ms for a 2-hour window, under 1 s for a 3-day run. With 100–200 members, that's what makes ensembles practical.
+- **Decisions:** **[D-E1]** acceptance tolerance (recommendation: 0.3 °C RMS on each logged run). **[D-E2]** ensemble size (recommendation: about 100 accepted members). **[D-E3]** sampling ranges: `Param` limits, or narrower plausible ranges written down per parameter (recommendation: narrower ranges where we have a physical argument, `Param` limits otherwise).
 - **Targets:** under 50 ms for a 2-hour window, under 1 s for a 3-day run.
 
 ### Stage 6: Control design (the learning core)
@@ -323,7 +358,8 @@ Order as in draft 1, now with the ramp-rate goal in focus:
 6. Profile-aware tracking (the controller knows the ramp slope), and a two-degree-of-freedom structure (setpoint filter + feedback).
 7. Mode switching (warm-up at full power → bumpless hand-off).
 8. Stretch goals: Smith predictor, gain scheduling over 30–80 °C, MPC.
-- Linear analysis with python-control (Bode, margins) alongside the simulations.
+- **Every controller is scored on its worst ensemble member** (rate-tracking error, ripple, reversals), not on one nominal model. A controller that only works on one model isn't trustworthy.
+- Linear analysis with python-control (Bode, margins) alongside the simulations. Comparing linear margins with ensemble spread is a good write-up topic.
 - **Deliverable:** `docs/control/` notes and a recommended controller plus constants for hardware, with a C++ translation checklist.
 
 ### Stage 7: GUI (PySide6 + pyqtgraph)
@@ -347,8 +383,8 @@ Built only on `bathsim.api` + `Session`:
 | 1 Interfaces + theoretical model | 0, model spec | medium |
 | 2 Closed loop | 1 | medium |
 | 3 Profiles + metrics | 2 | small–medium |
-| 4 Data + data-driven model | 1, model spec (parallel with 3) | medium |
-| 5 Speed + sweeps | 2–4 | medium |
+| 4 Light calibration | 1, new test data (parallel with 3) | small–medium |
+| 5 Speed + sweeps + model ensemble | 2–4 | medium |
 | 6 Control design | 3–5 | open-ended |
 | 7 GUI | 3, 5 | medium–large |
 | 8 Hardware | 6 | medium |
@@ -365,9 +401,10 @@ Built only on `bathsim.api` + `Session`:
 - **[D-5.2]** Non-Python access to the API: later, not v1 (recommended)?
 - **[D-6.1]** Averaged heater input by default, exact PWM as an option, plus the comparison study (recommended)?
 - **[D-7.1]** Docstring style (NumPy recommended).
+- **[D-E1], [D-E2], [D-E3]** ensemble tolerance, size and sampling ranges (Stage 5).
 - **[D-1.1], [D-3.1], [D-3.2], [D-7.2]** can wait until their stages.
 
 ## 10. Next steps
-1. You review draft 2 and answer what you can from §9.
-2. The models thread finalizes the two model specs.
-3. Stage 0 is done. Stage 1 is planned in [stage-1-plan.md](stage-1-plan.md).
+1. Stage 0 and Stage 1 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6).
+2. Next build step: Stage 2 (closed loop: controllers, actuators, sensor, `Scenario`/`simulate()`).
+3. In parallel on the hardware: Tests 0–2 from `docs/experiments/test-plan.md`, including weighing the beaker and measuring heater watts. Add a tote-air sensor if possible.
