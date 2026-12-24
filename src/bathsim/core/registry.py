@@ -1,4 +1,4 @@
-"""Named registries for swappable components (models, solvers, and later controllers etc.).
+"""Named registries for swappable components (models, solvers, sensors, actuators, ...).
 
 Built-in components register themselves when their package is imported::
 
@@ -100,6 +100,10 @@ class Registry[T]:
 MODELS: Registry[Any] = Registry("model")
 #: ODE solvers (``Solver`` subclasses).
 SOLVERS: Registry[Any] = Registry("solver")
+#: Sensors (``Sensor`` subclasses).
+SENSORS: Registry[Any] = Registry("sensor")
+#: Actuators (``Actuator`` subclasses).
+ACTUATORS: Registry[Any] = Registry("actuator")
 
 
 def register_model(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
@@ -110,3 +114,13 @@ def register_model(name: str, *, description: str, **meta: Any) -> Callable[[T],
 def register_solver(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
     """Class decorator registering a solver in :data:`SOLVERS`."""
     return SOLVERS.decorator(name, description=description, **meta)
+
+
+def register_sensor(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
+    """Class decorator registering a sensor in :data:`SENSORS`."""
+    return SENSORS.decorator(name, description=description, **meta)
+
+
+def register_actuator(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
+    """Class decorator registering an actuator in :data:`ACTUATORS`."""
+    return ACTUATORS.decorator(name, description=description, **meta)

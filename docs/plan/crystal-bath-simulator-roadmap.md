@@ -110,6 +110,8 @@ There are two honest caveats, and the design handles both explicitly instead of 
 
 ### 4.2 Interfaces (sketch, Python)
 
+*The controller part was updated on 24 Dec 2026. See the addendum to Stage 2 in §8.*
+
 ```python
 # ---- Models ---------------------------------------------------------------
 class Model(Protocol):
@@ -239,6 +241,8 @@ The design has two layers:
 
 ### 5.2 Session facade (for the GUI)
 
+*Built in Stage 7. See the addendum there.*
+
 ```python
 s = Session(default_scenario())
 s.choose_model("theoretical")  # -> resets model params to that model's defaults
@@ -261,6 +265,8 @@ s.redo()  # cheap, because scenarios are immutable copies
 ---
 
 ## 6. Heater input: averaged power or on/off edges?
+
+*Partly replaced on 24 Dec 2026: the averaged actuator has no added delay, and the duty changes only at the start of a PWM period. See the addendum to Stage 2 in §8.*
 
 **Short answer: use averaged power by default, keep exact on/off edges as a switchable option, and let the simulator prove when the difference doesn't matter.** Both are just different `Actuator` blocks, so this costs almost nothing.
 
@@ -317,6 +323,19 @@ Repo (private, on GitHub), `pyproject.toml`, uv, pytest, ruff, the package layou
 - **Deliverable:** `scripts/run.py scenario.toml` → plot. The §6 heater-averaging study and `docs/heater-averaging.md`.
 - **Decisions:** D-6.1, D-2.1 (newer firmware?), **[D-2.2]** what the controller's `ctx` exposes (draft 1 recommendation stands: t, dt, setpoint, measured, plus profile lookahead; no access to true states).
 
+> **Addendum to Stage 2 (24 Dec 2026).** Approved by Tommy with the [Stage 2 plan](stage-2-plan.md). Where these differ from the text above or from §4 to §6, these apply.
+>
+> | What changed | Before | Now | Why |
+> |---|---|---|---|
+> | When the controller decides (S2-D1) | At every sensor reading, about every 0.8 s, with a new duty taking effect partway through a PWM period | Once at the start of each PWM period, and that duty holds for the whole period | Tommy's decision. The PWM period becomes the controller's sample time. Deciding at every reading stays available only for replaying old logs |
+> | Delay in the averaged actuator (S2-D4, §6) | Half a PWM period by default | None | Holding one duty for the whole period already contains the wait. The relay's on-time comes at the start of the period, so a further delay would be wrong |
+> | What the controller sees (S2-D2, was D-2.2) | Time, `dt`, setpoint, reading, profile lookahead | The same, plus every reading since the last decision and any extra real sensors | With long PWM periods, one reading per decision is too few for a slope estimate |
+> | Setpoints (S2-D5) | None until Stage 3 | `constant`, `step` and `ramp` | Slow cooling is the project's goal, so the first closed loop should run a ramp |
+> | `Session` (S2-D6, §5.2) | Stage not specified | Built in Stage 7 | Only the GUI needs it |
+> | Controller parameters (§4.2) | `Param(...)` class attributes | A `Params` dataclass, the same as models | One system for ranges, files and sliders |
+> | Actuators (§4.4) | `averaged`, `slow_pwm`, `direct_onoff` | `averaged`, `slow_pwm` | An on/off controller returns a duty of 0 or 1, so it needs no actuator of its own |
+> | Hot reload of controller files (§4.3) | Stage not specified | Files load in Stage 2, reload on save in Stage 7 | Only the GUI needs it |
+
 ### Stage 3: Profiles, metrics, results
 - Profile building blocks (step, hold, ramp by rate, piecewise, function), `slope(t)`, TOML recipes. Room-temperature profiles (constant, day/night sine, from a log).
 - **Metrics built for your goal:**
@@ -327,6 +346,8 @@ Repo (private, on GitHub), `pyproject.toml`, uv, pytest, ruff, the package layou
   - Each is computed on both the *true* water temperature and the *measured* signal, because quantization makes the measured signal look worse than reality.
 - **Deliverable:** full recipe (heat → hold → multi-day ramp) with metrics table.
 - **Decisions:** **[D-3.1]** default thresholds (for example, a reversal counts if it's > 0.05 °C). **[D-3.2]** sliding-window length for rate error.
+
+> **Addendum to Stage 3 (24 Dec 2026).** The `constant`, `step` and `ramp` setpoints moved to Stage 2 (S2-D5). Stage 3 still adds hold, piecewise and function profiles, chained recipes, room-temperature profiles and all the metrics.
 
 ### Stage 4: Light calibration (measure the easy things, fit what's identifiable)
 Runs in parallel with Stage 3. `load_log`, `empirical_fopdt`/`empirical_sopdt` and the golden replays already exist from Stage 1. Per §3a, the aim is "plausible and anchored", not "every parameter pinned".
@@ -369,11 +390,15 @@ Built only on `bathsim.api` + `Session`:
 - Rerun on change in a worker thread, discarding stale runs. Live metrics. Pinned overlays. Overlay a real log, or `replay` it.
 - **Decisions:** **[D-7.2]** layout (I'll sketch a mockup first).
 
+> **Addendum to Stage 7 (24 Dec 2026).** Stage 7 now also builds the `Session` object from §5.2 (S2-D6): the current scenario, latest and pinned results, undo history, background runs and change notifications. It also adds reloading controller files on save.
+
 ### Stage 8: Back to hardware
 - Translate the chosen controller to C++ in the firmware's existing structure (`PIDController.hpp`-style class).
 - **Equivalence test:** feed one recorded input sequence to both the Python controller and the C++ class (compiled natively on your PC with a small stub for `Arduino.h`, no ESP32 needed) and check that the outputs match.
 - Add setpoint ramp support to the firmware (it currently only takes step targets), and make the firmware log format match `load_log` exactly.
 - Every hardware run feeds back into Stage 4 to refine the models.
+
+> **Addendum to Stage 8 (24 Dec 2026).** The firmware must match the simulator's timing (S2-D1): choose one duty at the start of each PWM period, hold it for the whole period, and keep storing every sensor reading in between for the slope estimate. Tommy plans to make this change before the next hardware tests, so it may be done well before Stage 8.
 
 ### Dependencies
 
@@ -406,5 +431,5 @@ Built only on `bathsim.api` + `Session`:
 
 ## 10. Next steps
 1. Stage 0 and Stage 1 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6).
-2. Next build step: Stage 2 (closed loop: controllers, actuators, sensor, `Scenario`/`simulate()`).
+2. Next build step: Stage 2 ([stage-2-plan.md](stage-2-plan.md), approved 24 Dec 2026).
 3. In parallel on the hardware: Tests 0–2 from `docs/experiments/test-plan.md`, including weighing the beaker and measuring heater watts. Add a tote-air sensor if possible.

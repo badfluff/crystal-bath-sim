@@ -1,6 +1,6 @@
 # Architecture (as built)
 
-*Living document. Updated at the end of each stage. Stage 1 status: open-loop core done.*
+*Living document. Updated at the end of each stage. Stage 1 (open-loop core) is done. Stage 2 (closed loop) is in progress: sensors and actuators exist, and the loop that uses them comes next.*
 
 ## Blocks
 
@@ -23,6 +23,8 @@ Stage 2 adds a controller, actuator and sensor in front of the delay line (roadm
 | Model | `bathsim/models/*` (base classes in `core/model.py`) | registry name (`MODELS`) |
 | Parameter set | `bathsim/models/paramsets/*.toml`, `./configs/models/*.toml` | file `<model>__<set>.toml` |
 | Solver | `bathsim/solvers/*` (base class in `core/solver.py`) | registry name (`SOLVERS`) |
+| Sensor | `bathsim/sensors/*` (base class in `core/sensor.py`) | registry name (`SENSORS`) |
+| Actuator | `bathsim/actuators/*` (base class in `core/actuator.py`) | registry name (`ACTUATORS`) |
 | Delay line, signals | `core/signals.py` | (internal) |
 | Open-loop runner | `core/openloop.py` | (internal) |
 | Log loader | `data/logs.py` | (internal) |
@@ -46,6 +48,18 @@ Stage 2 adds a controller, actuator and sensor in front of the delay line (roadm
 | optional `linearize(x_op, p)` | `(A, B, C, D)` with inputs ordered as `linear_inputs` |
 
 **Solver**: `advance(model, p, x, u_W, env, t0, t1) -> x1` with input and env held constant. `requires` lists model capabilities it needs; `Stepper` checks them. Options are a `ParamsBase`, so they get GUI metadata too.
+
+**Sensor**: `sample_time(k)` and `ready_time(k)` say when sample `k` is taken and when its reading arrives. `measure(T_probe) -> float` applies noise and rounding.
+
+**Actuator**: `power(duty, t0, t1, origin) -> [(time, watts), ...]` lists the heater power and every change between `t0` and `t1`. The controller picks one duty per PWM period, so `t0` to `t1` is normally one period:
+
+```python
+>>> from bathsim.actuators.heater import Averaged, SlowPWM
+>>> Averaged().power(0.25, 0, 2)
+[(0.0, 45.0)]
+>>> SlowPWM().power(0.25, 0, 2)
+[(0.0, 180.0), (0.5, 0.0)]
+```
 
 **Env**: `T_room`, `stirrer_on`, and `signals` (a mapping reserved for measured disturbances such as tote-air temperature).
 
