@@ -1,8 +1,8 @@
 """Public API of the backend.
 
 The GUI, CLI scripts and notebooks use this module and nothing else (roadmap section 5).
-Stage 1 exposes the open-loop pieces; ``Scenario``, ``simulate()`` and ``Session`` arrive in
-Stage 2.
+Stage 1 exposes the open-loop pieces. Stage 2 adds the closed loop (``Scenario`` and
+``simulate()``), and Stage 7 adds ``Session`` for the GUI.
 
 Example::
 
@@ -17,7 +17,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import bathsim.actuators  # noqa: F401  (registers built-in actuators)
 import bathsim.models  # noqa: F401  (registers built-in models)
+import bathsim.sensors  # noqa: F401  (registers built-in sensors)
 import bathsim.solvers  # noqa: F401  (registers built-in solvers)
 from bathsim.core.issues import Issue, ValidationError
 from bathsim.core.model import Env, InitialConditions, capabilities
@@ -31,7 +33,7 @@ from bathsim.core.paramsets import (
     save_param_set,
 )
 from bathsim.core.paramsets import list_param_sets as _list_param_set_paths
-from bathsim.core.registry import MODELS, SOLVERS, RegistryEntry
+from bathsim.core.registry import ACTUATORS, MODELS, SENSORS, SOLVERS, RegistryEntry
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.data.logs import MeasuredRun, load_log
 
@@ -44,6 +46,16 @@ def list_models() -> list[RegistryEntry]:
 def list_solvers() -> list[RegistryEntry]:
     """Registered ODE solvers."""
     return SOLVERS.list()
+
+
+def list_sensors() -> list[RegistryEntry]:
+    """Registered sensors."""
+    return SENSORS.list()
+
+
+def list_actuators() -> list[RegistryEntry]:
+    """Registered actuators (duty to heater watts)."""
+    return ACTUATORS.list()
 
 
 def list_param_sets(model: str) -> list[Path]:
@@ -74,8 +86,10 @@ __all__ = [
     "default_param_set",
     "describe",
     "find_param_set",
+    "list_actuators",
     "list_models",
     "list_param_sets",
+    "list_sensors",
     "list_solvers",
     "load_log",
     "load_param_set",
