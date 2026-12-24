@@ -45,7 +45,7 @@ class ControlContext:
         setpoint: Target temperature now.
         measured: Newest finished sensor reading.
         readings: Every reading that arrived since the previous decision, oldest first.
-            The last one is the source of ``measured``.
+            Empty if none arrived. Default: one reading of ``measured`` taken now.
         setpoint_at: Target at any time, so a controller can look ahead along a ramp. By
             default it returns the current setpoint for every time.
         signals: Other measured values by name (for example tote air temperature).
@@ -55,11 +55,14 @@ class ControlContext:
     dt: float
     setpoint: float
     measured: float
-    readings: tuple[Reading, ...] = ()
+    readings: tuple[Reading, ...] | None = None
     setpoint_at: Callable[[float], float] | None = None
     signals: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
+        if self.readings is None:
+            reading = Reading(self.t, self.t, self.measured)
+            object.__setattr__(self, "readings", (reading,))
         if self.setpoint_at is None:
             now = self.setpoint
             object.__setattr__(self, "setpoint_at", lambda _t: now)

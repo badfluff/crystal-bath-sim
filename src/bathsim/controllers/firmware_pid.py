@@ -73,11 +73,8 @@ class FirmwarePID(Controller):
         error = ctx.setpoint - ctx.measured
 
         # Derivative on measurement
-        if ctx.readings:
-            for r in ctx.readings:
-                self._push_sample(r.t_sample, r.T_C)
-        else:
-            self._push_sample(ctx.t, ctx.measured)
+        for r in ctx.readings:
+            self._push_sample(r.t_sample, r.T_C)
         self._slope = self._window_slope()
         kd = p.Kd_rising if self._slope >= 0 else p.Kd_falling
         self._p_term = p.Kp * error

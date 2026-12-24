@@ -106,6 +106,8 @@ SENSORS: Registry[Any] = Registry("sensor")
 ACTUATORS: Registry[Any] = Registry("actuator")
 #: Controllers (``Controller`` subclasses).
 CONTROLLERS: Registry[Any] = Registry("controller")
+#: Setpoint profiles (``Setpoint`` subclasses).
+SETPOINTS: Registry[Any] = Registry("setpoint")
 
 
 def register_model(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
@@ -131,3 +133,8 @@ def register_actuator(name: str, *, description: str, **meta: Any) -> Callable[[
 def register_controller(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
     """Class decorator registering a controller in :data:`CONTROLLERS`."""
     return CONTROLLERS.decorator(name, description=description, **meta)
+
+
+def register_setpoint(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
+    """Class decorator registering a setpoint profile in :data:`SETPOINTS`."""
+    return SETPOINTS.decorator(name, description=description, **meta)
