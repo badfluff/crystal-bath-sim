@@ -1,10 +1,10 @@
 # Stage 2 implementation plan: the closed loop
 
-*Draft 2, 24 Dec 2026. **Status: for discussion. No Stage 2 code is written yet.***
+*Draft 2, 24 Dec 2026. **Status: approved by Tommy 24 Dec 2026, being implemented.***
 *Draft 2 records Tommy's decision that the controller picks **one duty per PWM period** (S2-D1), which also settles how the actuator works (S2-D4).*
 *Read with the [roadmap](crystal-bath-simulator-roadmap.md) (§4 to §6, §8), [architecture](../architecture.md) and the [Stage 1 plan](stage-1-plan.md).*
 
-Items tagged **[S2-Dn]** are decisions for Tommy, each with a recommendation. They are collected in §7. Where this plan differs from the roadmap, this plan wins, and the difference is called out.
+Items tagged **[S2-Dn]** are decisions for Tommy, each with a recommendation. They are collected in §7. Where this plan differs from the roadmap, this plan wins, and the roadmap has an addendum under each affected stage.
 
 ---
 
@@ -241,6 +241,8 @@ Recipes and metrics (Stage 3), fitting (Stage 4), sweeps, model families and spe
 ---
 
 ## 7. Decisions
+
+All approved by Tommy on 24 Dec 2026.
 
 | # | Question | Recommendation |
 |---|---|---|
