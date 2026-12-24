@@ -27,9 +27,22 @@ Tests 1 and 2 are for fitting. Test 3 is the exam. Doing them in this order matt
 | **3rd DS18B20: room**, outside the tote, away from vents and the tote itself | Same bus | Separates "tote warmed up" from "the room changed" |
 | **Log the relay state** (on/off) alongside the commanded duty | Firmware: one more column | Lets us check the PWM and averaging assumptions directly |
 | **Kitchen scale** | You probably have one | Water mass (heat capacity) and evaporation (weigh before and after each run) |
-| **Plug-in power meter** (Kill-A-Watt type, about $25) | Optional | Real heater watts and line voltage. Otherwise heater efficiency has to be fitted |
+| **Plug-in power meter** (Kill-A-Watt type, about $25) | Recommended | Real heater watts and line voltage. Measuring this is much cheaper than fitting it, and it removes one uncertain number from every model |
 
-**Log columns** (one row per sensor read, about 1 Hz): `timestamp, T_water, T_tote, T_room, duty_cmd, relay_on, setpoint, mode, sensor_valid`. Keep the existing column names where they already exist.
+**Log columns** (one row per control loop, about 1 Hz), using the names the simulator's log loader (`bathsim.data.load_log`) already reads:
+
+| Column | Meaning |
+|---|---|
+| `timestamp` | ISO time (required) |
+| `temperature` | Water probe, °C (required) |
+| `target` | Setpoint, °C (0 or blank when there's no target) |
+| `heating_power` | Commanded duty, 0 to 1 |
+| `T_tote` | Tote-air probe, °C (new) |
+| `T_room` | Room probe, °C (new) |
+| `relay_on` | Relay state at that instant, 0 or 1 (new) |
+| `control_mode`, `sensor_valid` | As the current logger writes them |
+
+Write **every sensor on every row**, repeating each probe's last good reading if it wasn't re-read that loop. Blank cells load as NaN and would break the fits. The loader keeps `T_tote`, `T_room` and `relay_on` as extra columns.
 
 **Run sheet** (one per run, a text file next to the CSV): date; water mass (g) before and after; beaker lid on/off; tote lid on/off; stirrer dial setting; probe depth; firmware version or PWM period; and a timestamped list of anything you did ("14:32 opened tote to check").
 
@@ -45,7 +58,7 @@ Tests 1 and 2 are for fitting. Test 3 is the exam. Doing them in this order matt
 1. **Weigh the water.** Weigh the empty beaker (with stir bar), then with water. Use about 1000 g. Write both numbers down. The beaker mass goes into the glass heat capacity.
 2. **Sensor agreement.** Put all three probes together in the beaker of room-temperature water, stirring, for 10 minutes. Log it. Any constant difference between them is a calibration offset that we subtract later. DS18B20s can differ by a few tenths of a degree, and that matters when we compare tote air to water.
 3. **Probe time constant.** Hold the water probe in room air until it reads steady, then plunge it into a stirred cup of hot tap water (about 45 to 50 °C). Log at full rate. The time to reach 63 % of the jump is `τ_probe`. Do it twice.
-4. **Heater watts (if you have the meter).** With the beaker on the plate, set manual 100 % for 30 s and read the watts and volts. Then turn the heater off.
+4. **Heater watts.** Plug the hot plate into the power meter. With the beaker on the plate, set manual 100 % for 30 s and read the watts and volts (stirrer on, so you know its share too: also read the watts with the heater at 0 %). Then turn the heater off. If you don't have a meter yet, skip this and heater power stays a sampled range in the models.
 
 **Gives:** `C_water` (no longer fitted), `τ_probe` (separates θ into "probe" and "everything else"), sensor offsets, and `P_rated` (or tells us `η` must be fitted).
 
@@ -75,6 +88,8 @@ Use the existing PID (closed loop is fine for fitting, as long as the duty is lo
 | 2b | 45 °C | 4 h | Same at 45 °C. The transition (heater off, cooling from 60 to 45 °C, about 1 h) is another free coast |
 | 2c | 35 °C | 4 h | Same at 35 °C, where the tote barely warms and the room matters most |
 | 2d | off | until you wake up | One more coast from 35 °C toward room |
+
+**Weigh the covered beaker** (with water, lid and stir bar) right before 2a and right after 2c. The mass lost over about 12.5 hours at known temperatures gives the evaporation coefficient `k_evap` directly. The expected loss with the lid on is roughly 2 to 40 g, so a 1 g kitchen scale works, and a 0.1 g scale is better at the low end.
 
 **Why holds instead of fixed duties:** with a fixed duty, the water takes 6 to 8 hours to settle, because its time constant is about 2 h. With the PID holding the water, only the tote needs to settle (15 to 60 min). So three operating points fit in one night instead of three nights.
 
@@ -113,7 +128,7 @@ The firmware has no ramp yet. Either add a few lines that lower the setpoint by 
 | Tote `C_tote`, `R_tote_room`, `α`, `τ_tote` | Tote sensor in Tests 1 and 2 | Hidden-tote fit on Test 2 |
 | Linearity (one K or a curve) | Test 2 (three holds) | none |
 | Stirrer heat `P_stir` | Test 1a baseline | none |
-| Evaporation | Scale, before and after each run | none |
+| Evaporation `k_evap` | Test 2 weighing (before 2a, after 2c) | Scale, before and after every run |
 
 ## Optional extras (only if curious)
 
