@@ -29,7 +29,20 @@ Tests 1 and 2 are for fitting. Test 3 is the exam. Doing them in this order matt
 | **Kitchen scale** | You probably have one | Water mass (heat capacity) and evaporation (weigh before and after each run) |
 | **Plug-in power meter** (Kill-A-Watt type, about $25) | Recommended | Real heater watts and line voltage. Measuring this is much cheaper than fitting it, and it removes one uncertain number from every model |
 
-**Log columns** (one row per sensor read, about 1 Hz): `timestamp, T_water, T_tote, T_room, duty_cmd, relay_on, setpoint, mode, sensor_valid`. Keep the existing column names where they already exist.
+**Log columns** (one row per control loop, about 1 Hz), using the names the simulator's log loader (`bathsim.data.load_log`) already reads:
+
+| Column | Meaning |
+|---|---|
+| `timestamp` | ISO time (required) |
+| `temperature` | Water probe, °C (required) |
+| `target` | Setpoint, °C (0 or blank when there's no target) |
+| `heating_power` | Commanded duty, 0 to 1 |
+| `T_tote` | Tote-air probe, °C (new) |
+| `T_room` | Room probe, °C (new) |
+| `relay_on` | Relay state at that instant, 0 or 1 (new) |
+| `control_mode`, `sensor_valid` | As the current logger writes them |
+
+Write **every sensor on every row**, repeating each probe's last good reading if it wasn't re-read that loop. Blank cells load as NaN and would break the fits. The loader keeps `T_tote`, `T_room` and `relay_on` as extra columns.
 
 **Run sheet** (one per run, a text file next to the CSV): date; water mass (g) before and after; beaker lid on/off; tote lid on/off; stirrer dial setting; probe depth; firmware version or PWM period; and a timestamped list of anything you did ("14:32 opened tote to check").
 
