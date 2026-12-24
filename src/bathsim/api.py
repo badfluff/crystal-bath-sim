@@ -20,9 +20,11 @@ from pathlib import Path
 import bathsim.actuators  # noqa: F401  (registers built-in actuators)
 import bathsim.controllers  # noqa: F401  (registers built-in controllers)
 import bathsim.models  # noqa: F401  (registers built-in models)
+import bathsim.profiles  # noqa: F401  (registers built-in setpoints)
 import bathsim.sensors  # noqa: F401  (registers built-in sensors)
 import bathsim.solvers  # noqa: F401  (registers built-in solvers)
 from bathsim.controllers.replay import ControllerReplay, replay_controller
+from bathsim.core.closedloop import SimResult, run_closed_loop
 from bathsim.core.controller import ControlContext, Controller
 from bathsim.core.issues import Issue, ValidationError
 from bathsim.core.model import Env, InitialConditions, capabilities
@@ -36,7 +38,15 @@ from bathsim.core.paramsets import (
     save_param_set,
 )
 from bathsim.core.paramsets import list_param_sets as _list_param_set_paths
-from bathsim.core.registry import ACTUATORS, CONTROLLERS, MODELS, SENSORS, SOLVERS, RegistryEntry
+from bathsim.core.registry import (
+    ACTUATORS,
+    CONTROLLERS,
+    MODELS,
+    SENSORS,
+    SETPOINTS,
+    SOLVERS,
+    RegistryEntry,
+)
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.data.logs import MeasuredRun, load_log
 
@@ -66,6 +76,11 @@ def list_controllers() -> list[RegistryEntry]:
     return CONTROLLERS.list()
 
 
+def list_setpoints() -> list[RegistryEntry]:
+    """Registered setpoint profiles."""
+    return SETPOINTS.list()
+
+
 def list_param_sets(model: str) -> list[Path]:
     """Parameter-set files for a model or controller (built-in first, then ./configs)."""
     return _list_param_set_paths(model)
@@ -92,6 +107,7 @@ __all__ = [
     "ParamInfo",
     "ParamSet",
     "PiecewiseConstant",
+    "SimResult",
     "Trajectory",
     "ValidationError",
     "default_param_set",
@@ -102,11 +118,13 @@ __all__ = [
     "list_models",
     "list_param_sets",
     "list_sensors",
+    "list_setpoints",
     "list_solvers",
     "load_log",
     "load_param_set",
     "model_capabilities",
     "replay_controller",
+    "run_closed_loop",
     "run_open_loop",
     "save_param_set",
     "standard_input",

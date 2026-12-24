@@ -1,6 +1,6 @@
 # Architecture (as built)
 
-*Living document. Updated at the end of each stage. Stage 1 (open-loop core) is done. Stage 2 (closed loop) is in progress: sensors, actuators and controllers exist, and the loop that joins them comes next.*
+*Living document. Updated at the end of each stage. Stage 1 (open-loop core) is done. Stage 2 (closed loop) is in progress: the loop runs from Python, and scenario files come next.*
 
 ## Blocks
 
@@ -16,7 +16,29 @@
                               Trajectory (states, outputs, inputs)
 ```
 
-Stage 2 adds a controller, actuator and sensor in front of the delay line (roadmap §4.3).
+That is the open loop, where the heater power is known in advance. In the closed loop, a controller chooses it as the run goes:
+
+```
+ Setpoint(t) ──────────────┐
+                           ▼
+ Sensor ──readings──► Controller ──duty 0..1──► Actuator ──watts──► DelayLine ──► Stepper
+   ▲                                                                                 │
+   └──────────────────────────────── T_probe ◄────────────────────────────────────────┘
+```
+
+`run_closed_loop` jumps from event to event. At any one time the order is: the sensor samples, finished readings reach the controller, the controller decides, the result is recorded. The first decision happens when the first reading is ready (0.75 s), and PWM periods are counted from there.
+
+```python
+from bathsim import api
+from bathsim.profiles.setpoints import Ramp
+
+r = api.run_closed_loop("empirical_sopdt", "firmware_pid", Ramp(from_C=50, to_C=46, rate_C_per_h=0.5),
+                        api.InitialConditions.steady(50, 20.6), t_end=8 * 3600)
+r["T_probe"], r["measured"], r["duty"], r["i_term"]   # aligned with r.t
+r.decisions["duty"]                                   # one entry per decision
+```
+
+![Bang-bang and the firmware PID heating to 50 °C](figures/stage2_step.png)
 
 | Block | Module | Swappable by |
 |---|---|---|
@@ -28,7 +50,9 @@ Stage 2 adds a controller, actuator and sensor in front of the delay line (roadm
 | Controller | `bathsim/controllers/*` (base class in `core/controller.py`) | registry name (`CONTROLLERS`) |
 | Controller check against a log | `controllers/replay.py` | (internal) |
 | Delay line, signals | `core/signals.py` | (internal) |
+| Setpoint | `bathsim/profiles/*` (base class in `core/setpoint.py`) | registry name (`SETPOINTS`) |
 | Open-loop runner | `core/openloop.py` | (internal) |
+| Closed-loop runner | `core/closedloop.py` | (internal) |
 | Log loader | `data/logs.py` | (internal) |
 | Public API | `bathsim/api.py` | the only module front ends import |
 
