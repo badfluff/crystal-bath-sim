@@ -18,9 +18,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import bathsim.actuators  # noqa: F401  (registers built-in actuators)
+import bathsim.controllers  # noqa: F401  (registers built-in controllers)
 import bathsim.models  # noqa: F401  (registers built-in models)
 import bathsim.sensors  # noqa: F401  (registers built-in sensors)
 import bathsim.solvers  # noqa: F401  (registers built-in solvers)
+from bathsim.controllers.replay import ControllerReplay, replay_controller
+from bathsim.core.controller import ControlContext, Controller
 from bathsim.core.issues import Issue, ValidationError
 from bathsim.core.model import Env, InitialConditions, capabilities
 from bathsim.core.openloop import Trajectory, run_open_loop, standard_input
@@ -33,7 +36,7 @@ from bathsim.core.paramsets import (
     save_param_set,
 )
 from bathsim.core.paramsets import list_param_sets as _list_param_set_paths
-from bathsim.core.registry import ACTUATORS, MODELS, SENSORS, SOLVERS, RegistryEntry
+from bathsim.core.registry import ACTUATORS, CONTROLLERS, MODELS, SENSORS, SOLVERS, RegistryEntry
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.data.logs import MeasuredRun, load_log
 
@@ -58,8 +61,13 @@ def list_actuators() -> list[RegistryEntry]:
     return ACTUATORS.list()
 
 
+def list_controllers() -> list[RegistryEntry]:
+    """Registered controllers."""
+    return CONTROLLERS.list()
+
+
 def list_param_sets(model: str) -> list[Path]:
-    """Parameter-set files available for ``model`` (built-in first, then ./configs/models)."""
+    """Parameter-set files for a model or controller (built-in first, then ./configs)."""
     return _list_param_set_paths(model)
 
 
@@ -74,6 +82,9 @@ def model_capabilities(model: str) -> frozenset[str]:
 
 
 __all__ = [
+    "ControlContext",
+    "Controller",
+    "ControllerReplay",
     "Env",
     "InitialConditions",
     "Issue",
@@ -87,6 +98,7 @@ __all__ = [
     "describe",
     "find_param_set",
     "list_actuators",
+    "list_controllers",
     "list_models",
     "list_param_sets",
     "list_sensors",
@@ -94,6 +106,7 @@ __all__ = [
     "load_log",
     "load_param_set",
     "model_capabilities",
+    "replay_controller",
     "run_open_loop",
     "save_param_set",
     "standard_input",
