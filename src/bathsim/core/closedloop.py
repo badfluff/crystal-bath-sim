@@ -60,6 +60,7 @@ class SimResult:
             ``duty_raw`` and telemetry.
         readings: One entry per finished reading: ``t_sample``, ``t_ready``, ``T_C``.
         meta: Which blocks and settings produced the run.
+        scenario: The :class:`~bathsim.core.scenario.Scenario`, if ``simulate`` made this result.
     """
 
     t: np.ndarray
@@ -67,6 +68,7 @@ class SimResult:
     decisions: dict[str, np.ndarray]
     readings: dict[str, np.ndarray]
     meta: dict[str, Any] = field(default_factory=dict)
+    scenario: Any = None
 
     def __getitem__(self, name: str) -> np.ndarray:
         if name == "t":

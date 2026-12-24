@@ -1,0 +1,26 @@
+# Heat from room temperature and hold 50 °C, with the PID from the ESP32 firmware.
+
+[model]
+name = "empirical_sopdt"        # fitted to session 5
+
+[controller]
+name = "firmware_pid"
+
+[controller.params]
+Kp = 0.05
+Ki = 0.0003
+
+[setpoint]
+kind = "constant"
+T_C = 50
+
+[actuator]
+name = "averaged"               # or "slow_pwm" for real on/off switching
+period_s = 2.0                  # the controller picks one duty per period
+
+[initial]
+mode = "rest"
+T_room = 20.6
+
+[sim]
+t_end_s = 14400                 # 4 hours
