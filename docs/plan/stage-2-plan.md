@@ -1,6 +1,7 @@
 # Stage 2 implementation plan: the closed loop
 
-*Draft 1, 24 Dec 2026. **Status: for discussion. No Stage 2 code is written yet.***
+*Draft 2, 24 Dec 2026. **Status: for discussion. No Stage 2 code is written yet.***
+*Draft 2 records Tommy's decision that the controller picks **one duty per PWM period** (S2-D1), which also settles how the actuator works (S2-D4).*
 *Read with the [roadmap](crystal-bath-simulator-roadmap.md) (§4 to §6, §8), [architecture](../architecture.md) and the [Stage 1 plan](stage-1-plan.md).*
 
 Items tagged **[S2-Dn]** are decisions for Tommy, each with a recommendation. They are collected in §7. Where this plan differs from the roadmap, this plan wins, and the difference is called out.
@@ -59,16 +60,36 @@ Session 5, the 14 July log and `pid_logs1` don't record the PID terms, and none 
 
 ### 3.1 The run loop
 
-The loop is driven by events rather than a fixed tick. At each sensor reading, in this order:
+**One duty per PWM period [S2-D1, decided by Tommy 24 Dec].** The controller runs once, at the start of each PWM period, and its duty holds for that whole period. Sensor readings keep arriving in between, but they don't change the heater until the next period starts. The current firmware re-reads the duty partway through a period; it will be updated to match this plan.
 
-1. The sensor reports a value.
-2. The controller computes a duty in [0, 1]. The loop clamps it and also records the unclamped value.
-3. The actuator receives the duty and says what watts it will output, and when they change, until the next reading.
-4. Those watts go into the existing `DelayLine`, and the model advances to the next reading. Time is split at every change, exactly as in Stage 1.
+```
+readings    r   r   r   r   r   r   r   r   r   r
+periods     |-------- P --------|-------- P --------|
+decision    D1                  D2
+relay       ████████░░░░░░░░░░░░█████░░░░░░░░░░░░░░░
+            on for D1·P         on for D2·P
+```
 
-**Timing [S2-D1].** Your firmware runs the controller each time a DS18B20 conversion finishes. The logs show a median gap of **0.82 s**. I'd make that the default sample period, with the reading describing the probe 0.75 s earlier, because that is how long a conversion takes.
+At each period start, in this order:
 
-One small overlap: the fitted models' 10 s delay already contains that 0.75 s, so it is counted twice. That is minor next to 10 s, and it errs toward making the loop slightly harder to control. A parameter turns it off.
+1. The controller gets the newest finished reading and `dt` = one period, and returns a duty in [0, 1]. The loop clamps it and also records the unclamped value.
+2. The actuator turns that duty into watts for the whole period: either a constant, or on then off.
+3. Those watts go into the existing `DelayLine`, and the model advances to the next period. Time is split at every change, exactly as in Stage 1.
+
+**In signals terms,** the PWM period is now the controller's sample time, and the averaged heater is a zero-order hold. That makes the whole loop a standard sampled-data system, which will be easier to analyze in Stage 6.
+
+**The period becomes a design choice.** It sets both how often the relay switches and how often the controller can react. It is a scenario setting, with a default of 2 s to match the board today. In the prototype it mattered little up to 60 s (session 2's gains, heating from 22 °C to 50 °C):
+
+| Period | 2 s | 10 s | 20 s | 60 s | 120 s |
+|---|---|---|---|---|---|
+| Peak temperature | 55.34 °C | 55.35 °C | 55.34 °C | 55.31 °C | 55.66 °C |
+| Probe ripple within a period, at 13% duty | 0.00001 °C | 0.0003 °C | 0.001 °C | 0.011 °C | 0.044 °C |
+
+This is one model and one set of gains. The M5 study will test the period properly.
+
+**Sensor timing.** A DS18B20 conversion takes 0.75 s, and the logs show a reading about every **0.82 s**. Each reading describes the probe when its conversion started. The fitted models' 10 s delay already contains that 0.75 s, so it is counted twice. That is minor next to 10 s, and a parameter turns it off. At power-up, the first period starts when the first reading is ready.
+
+**Replaying old logs.** The existing logs came from firmware that decided at every reading. A `decide_on = "reading"` setting keeps that behavior available, only so the Python PID can be checked against those logs. The default is `"period"`.
 
 ### 3.2 Sensors
 
@@ -102,26 +123,32 @@ class MyPI(Controller):
 - Parameters use the same `ParamsBase` system as models, instead of the separate `Param` class sketched in the roadmap. That gives one way to declare ranges, files and later sliders.
 - A controller can expose internals (P, I and D terms) through `telemetry()`, and they are recorded for plotting.
 
-**What the controller may see [S2-D2].** `ctx` carries `t`, `dt`, `setpoint`, `measured`, `setpoint_at(future_time)`, and `signals` for extra real sensors such as tote air. It never carries the true water or plate temperature. The rule is that anything in `ctx` must also be available on the ESP32. Looking ahead at the setpoint passes, because the board can hold the whole recipe. It lets a later controller start easing off before a ramp begins.
+**What the controller may see [S2-D2].** `ctx` carries `t`, `dt`, `setpoint`, `measured`, `setpoint_at(future_time)`, `readings` (every sensor reading since the last decision, with times), and `signals` for extra real sensors such as tote air. It never carries the true water or plate temperature. The rule is that anything in `ctx` must also be available on the ESP32. Looking ahead at the setpoint passes, because the board can hold the whole recipe. It lets a later controller start easing off before a ramp begins.
+
+**Why pass all the readings?** With a 20 s period, about 24 readings arrive between decisions. The PID's slope is fitted over a 30 s window, so using only the newest reading would leave it 2 or 3 points. In the prototype's steady hold this made only a small difference, but it costs nothing. The firmware can do the same: store every reading, and compute the duty only at the period start.
 
 **Shipped controllers:** `bang_bang` (with a hysteresis setting, where 0 means plain on/off), `firmware_pid`, and `constant_duty` for tests.
 
-**`firmware_pid` [S2-D3]** copies `PIDController.hpp` line by line, including the slope window, separate rising and falling Kd, integral band and anti-windup rules. Defaults come from the firmware copy we have, and session 2's settings ship as a second parameter set. If you share the newer firmware, I'll use that as the default.
+**`firmware_pid` [S2-D3]** has one deliberate change from the board today: it is called once per period (§3.1). Otherwise it copies `PIDController.hpp` line by line, including the slope window, separate rising and falling Kd, integral band and anti-windup rules. Defaults come from the firmware copy we have, and session 2's settings ship as a second parameter set. If you share the newer firmware, I'll use that as the default.
 
 ### 3.4 Actuators
 
-- `averaged`: watts = duty × rated power, held until the next duty. Fast, and the default.
-- `slow_pwm`: the real on/off switching with a free-running period, copied from `SlowPWM`. A new duty takes effect partway through a period, as on your board. An option latches the duty at the start of each period instead.
+Both hold one duty for the whole period:
 
-**No added delay in the averaged version [S2-D4].** The roadmap suggested giving it a delay of half a PWM period. That fits a PWM that waits for the next period, but yours doesn't wait. In the prototype (a 1 °C step at 50 °C) the added delay made the match slightly *worse*:
+- `averaged` (default): a steady duty × rated power for the period.
+- `slow_pwm`: full power for the first duty × period seconds, then off.
 
-| PWM period | Largest gap between averaged and real switching | Same, with half-period delay |
-|---|---|---|
-| 2 s (yours) | 0.002 °C | 0.003 °C |
-| 20 s | 0.021 °C | 0.023 °C |
-| 60 s | 0.085 °C | 0.106 °C |
+They deliver exactly the same energy in every period, so they can only differ in *when* within the period it arrives.
 
-At 2 s the difference is about 30 times smaller than one sensor step (0.0625 °C), so averaging is safe. I'd keep the delay as a parameter with a default of 0.
+**No added delay in the averaged version [S2-D4].** The roadmap suggested a delay of half a PWM period. It isn't needed: holding one value for the whole period already contains the wait for the next decision. The real relay puts its on-time at the *start* of the period, so if anything it acts slightly earlier than the average.
+
+Largest gap in probe temperature between the two, in a 2-hour prototype run with a 1 °C step at 50 °C:
+
+| Period | 2 s | 10 s | 20 s | 60 s | 120 s |
+|---|---|---|---|---|---|
+| Gap | 0.005 °C | 0.020 °C | 0.032 °C | 0.12 °C | 0.16 °C |
+
+Up to 20 s the gap stays below one sensor step (0.0625 °C), so averaging is safe there. For longer periods, use `slow_pwm`.
 
 ### 3.5 Setpoints
 
@@ -144,6 +171,7 @@ Kp = 0.05
 
 [actuator]
 name = "averaged"
+period_s = 2.0            # also how often the controller decides
 
 [setpoint]
 kind = "step"
@@ -176,11 +204,12 @@ t_end_s = 7200
 | Test | What it proves |
 |---|---|
 | `constant_duty` through the closed loop equals `run_open_loop` | The new loop adds no errors of its own |
-| `firmware_pid` fed session 2's temperatures reproduces its logged duty and P, I, D terms (duty RMS ≤ 0.003) | The Python copy matches the board |
+| `firmware_pid` fed session 2's temperatures reproduces its logged duty and P, I, D terms (duty RMS ≤ 0.003), using `decide_on = "reading"` | The Python copy matches the board |
 | Same check on the P and D terms of session 4 | The match isn't specific to one set of gains |
-| Closed loop on session 2: final temperature within 0.5 °C, RMS ≤ 0.5 °C after 10 min, room assumed 22 °C | The whole loop predicts a real run |
+| Closed loop on session 2, also deciding at each reading: final temperature within 0.5 °C, RMS ≤ 0.5 °C after 10 min, room assumed 22 °C | The whole loop predicts a real run |
 | Proportional-only control settles at the offset given by the formula | Signs, units and gains are right |
-| PWM on-time over whole periods equals the duty; edges land at exact times | The switching model is exact |
+| The duty never changes inside a period, even when new readings arrive | The one-decision-per-period rule holds |
+| `averaged` and `slow_pwm` deliver the same energy in every period; edges land at exact times | The switching model is exact |
 | Rounding, conversion delay and seeded noise | The sensor does what it says |
 | Every controller × actuator × sensor × model combination runs | The parts really are swappable |
 | Scenario → TOML → scenario is identical, and gives identical results | Runs are reproducible |
@@ -197,7 +226,7 @@ The proportional-only test is a nice one from class: with loop gain *L* = Kp × 
 | M2 | Controller interface, bang-bang, `firmware_pid`, check against session 2 | Feed a log to the PID and compare |
 | M3 | Setpoints, closed-loop runner, `SimResult` | First closed-loop runs from Python |
 | M4 | `Scenario`, TOML, validation, `scripts/run.py`, your own controller files | Write a controller and run it with one command |
-| M5 | Session 2 prediction, heater-averaging study, docs | Read `docs/heater-averaging.md` and the updated architecture page |
+| M5 | Session 2 prediction, study of PWM period and heater averaging, docs | Read `docs/heater-averaging.md` and the updated architecture page |
 
 **[S2-D7]** One pull request per milestone, like Stage 1.
 
@@ -207,7 +236,7 @@ The proportional-only test is a nice one from class: with loop gain *L* = Kp × 
 
 ## 6. Not in Stage 2
 
-Recipes and metrics (Stage 3), fitting (Stage 4), sweeps, model families and speed (Stage 5), tuning and new controllers (Stage 6), GUI and `Session` (Stage 7). Sensor dropouts, manual mode and the safety latch are left out until we have the newer firmware.
+Recipes and metrics (Stage 3), fitting (Stage 4), sweeps, model families and speed (Stage 5), tuning and new controllers (Stage 6), GUI and `Session` (Stage 7). Updating the board's firmware is a separate job. Sensor dropouts, manual mode and the safety latch are left out until we have the newer firmware.
 
 ---
 
@@ -215,10 +244,10 @@ Recipes and metrics (Stage 3), fitting (Stage 4), sweeps, model families and spe
 
 | # | Question | Recommendation |
 |---|---|---|
-| S2-D1 | When does the controller run? | At each sensor reading, every 0.82 s, with the reading 0.75 s old |
-| S2-D2 | What may a controller see? | Time, setpoint, reading, future setpoint and any real extra sensors. Never the true temperatures |
+| S2-D1 | When does the controller run? | **Decided:** once at the start of each PWM period, and the duty holds for the whole period |
+| S2-D2 | What may a controller see? | Time, setpoint, all readings so far, future setpoint and any real extra sensors. Never the true temperatures |
 | S2-D3 | Which firmware PID do we copy? | The newest one you can share. Otherwise the copy in the project files |
-| S2-D4 | How is heater power simulated by default? | Averaged, with no added delay. This changes the roadmap |
+| S2-D4 | How is heater power simulated by default? | Averaged over each period, with no added delay. This changes the roadmap |
 | S2-D5 | Bring a simple cooling ramp into Stage 2? | Yes |
 | S2-D6 | Build the GUI's `Session` object now? | No, in Stage 7 |
 | S2-D7 | One pull request per milestone? | Yes |
