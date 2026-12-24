@@ -1,1 +1,7 @@
-"""Plant models (theoretical and data-driven). See docs/models/model-implementation-guide.md."""
+"""Plant models (theoretical and data-driven).
+
+Importing this package registers every built-in model in ``bathsim.core.registry.MODELS``.
+See docs/models/model-implementation-guide.md for the specification of each model.
+"""
+
+from bathsim.models import theoretical_1node  # noqa: F401  (registers the model)
