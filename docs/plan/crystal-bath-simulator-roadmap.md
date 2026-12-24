@@ -92,15 +92,17 @@ class Model(Protocol):
     state_names: tuple[str, ...]  # e.g. ("T_plate", "T_water", "T_probe", "T_tote")
 
     def initial_state(self, params, init: InitialConditions) -> np.ndarray: ...
-    def outputs(self, x, params) -> dict[str, float]:
+    env_inputs: tuple[str, ...]  # Env fields the model reads, e.g. ("T_room", "stirrer_on")
+    def outputs(self, x, env, params) -> dict[str, float]:
         """Named observables. Must include 'T_probe' (what the sensor sees).
-        May also include 'T_water', 'P_loss', etc. for plotting."""
+        May also include 'T_water', 'P_loss', etc. for plotting.
+        Takes env because empirical models report T_probe = T_room + x2."""
 
 
 class ContinuousModel(Model):
     def derivatives(self, t, x, u_heater_W, env, params) -> np.ndarray: ...
     # optional capabilities
-    def linearize(self, x_op, params) -> tuple[A, B, ...]: ...
+    def linearize(self, x_op, params) -> tuple[A, B, C, D]: ...  # inputs per linear_inputs
     def numba_derivatives(self): ...
 
 
@@ -134,7 +136,7 @@ class Controller:
 
 Key point: **the input `u` is always held constant over each solver call.** The run loop splits time at every event (controller update, PWM edge, sensor sample) and calls `advance` between events. That way solvers never see a discontinuity in the middle of a step, which is what keeps fixed-step RK4 accurate and adaptive SciPy solvers fast.
 
-`env` carries external inputs over time: room temperature, and optionally the stirrer state.
+`env` carries external inputs over time: room temperature, the stirrer state, and a `signals` mapping for measured disturbances such as tote-air temperature. *(Stage 1 note: the built interfaces are documented in `docs/architecture.md`.)*
 
 ### 4.3 The full block diagram, with swap points marked
 

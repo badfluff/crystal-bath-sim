@@ -1,6 +1,6 @@
 # Stage 1 implementation plan: core interfaces, models and solvers
 
-*Draft 1, 21 Dec 2026. This plan is written for whoever implements it, human or AI agent. Read it together with:*
+*Draft 1, 21 Dec 2026. **Status: implemented 23 Dec 2026 (PRs 1–6); all decisions S1-D1 to S1-D5 approved as recommended.** As-built notes: built-in parameter sets live in `src/bathsim/models/paramsets/`; `linearize(x_op, p)` follows the model guide (no `env`); evaporation uses the net form `k_evap·(p_sat(T_water) − rh_surround·p_sat(T_amb))` from the updated model guide, so the decay test runs with default parameters. This plan is written for whoever implements it, human or AI agent. Read it together with:*
 1. *[Roadmap draft 2](crystal-bath-simulator-roadmap.md), §4 (interfaces) and §5 (public API).*
 2. *[Model implementation guide](../models/model-implementation-guide.md): equations, parameter tables and required tests for every model. **It is the spec for the models.** This plan doesn't repeat its tables.*
 3. *Background: [model A](../models/model-A-theoretical.md), [model B](../models/model-B-data-driven.md), [rough constants](../models/model-B-rough-constants.md), [tote-air study](../models/tote-air-effect.md), [test plan](../experiments/test-plan.md).*
