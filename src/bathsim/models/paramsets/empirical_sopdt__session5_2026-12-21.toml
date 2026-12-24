@@ -1,0 +1,12 @@
+[meta]
+model = "empirical_sopdt"
+set = "session5_2026-12-21"
+source = "SOPDT fit to data/logs/session_5.csv (theta by grid search); see docs/models/model-B-rough-constants.md and research/analysis/fit2.py"
+fit_rms_C = 0.025
+created = 2026-12-21
+
+[params]
+K_K_per_W = 1.278
+tau1_s = 167.3
+tau2_s = 6368.0
+theta_s = 10.0

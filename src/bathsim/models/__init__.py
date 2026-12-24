@@ -4,4 +4,4 @@ Importing this package registers every built-in model in ``bathsim.core.registry
 See docs/models/model-implementation-guide.md for the specification of each model.
 """
 
-from bathsim.models import theoretical_1node  # noqa: F401  (registers the model)
+from bathsim.models import empirical, theoretical_1node  # noqa: F401  (registers the models)

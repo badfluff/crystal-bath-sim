@@ -8,6 +8,7 @@ looked up at the segment's midpoint (:meth:`PiecewiseConstant.value_on`).
 
 from __future__ import annotations
 
+import bisect
 from collections.abc import Sequence
 from typing import Any
 
@@ -34,6 +35,7 @@ class PiecewiseConstant:
         if not np.all(np.isfinite(t)):
             raise ValueError("times must be finite")
         self.times = t
+        self._tlist = t.tolist()
         self.values = list(values)
         self.before = self.values[0] if before is _MISSING else before
 
@@ -44,7 +46,7 @@ class PiecewiseConstant:
 
     def value_at(self, t: float) -> Any:
         """Value in force at time ``t`` (right-continuous: a change at t applies at t)."""
-        i = int(np.searchsorted(self.times, t, side="right")) - 1
+        i = bisect.bisect_right(self._tlist, t) - 1
         return self.before if i < 0 else self.values[i]
 
     def value_on(self, t0: float, t1: float) -> Any:
@@ -93,8 +95,7 @@ class DelayLine:
             self._u.append(float(u))
 
     def value_at(self, t: float) -> float:
-        tq = t - self.delay_s
-        i = int(np.searchsorted(self._t, tq, side="right")) - 1
+        i = bisect.bisect_right(self._t, t - self.delay_s) - 1
         return self.u_before_W if i < 0 else self._u[i]
 
     def value_on(self, t0: float, t1: float) -> float:
@@ -109,7 +110,7 @@ class DelayLine:
     def prune(self, t_now: float) -> None:
         """Forget commands that can no longer affect outputs at or after ``t_now``."""
         tq = t_now - self.delay_s
-        keep_from = max(0, int(np.searchsorted(self._t, tq, side="right")) - 1)
+        keep_from = max(0, bisect.bisect_right(self._t, tq) - 1)
         if keep_from:
             del self._t[:keep_from]
             del self._u[:keep_from]
