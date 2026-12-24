@@ -47,11 +47,11 @@ The caveat is that room temperature wasn't logged. 22 °C is my assumption (the 
 |---|---|
 | session 2 | Kp 0.04, Ki 0.001, Kd 15 / 5, 30 s window, 8 °C band |
 | session 4 | Kp 0.05, Kd falling 5, 30 s window. Matches the firmware copy in the project files as far as the log can show |
-| session 15 | Kp 0.05, Kd 15 both ways, about a **60 s** window, plus manual mode and a safety latch. **Newer than the copy we have** |
+| session 15 | Kp 0.05, Kd 15 / 5, about a **60 s** window, plus manual mode and a safety latch. **Newer than the copy we have** |
 
 Session 5, the 14 July log and `pid_logs1` don't record the PID terms, and none of the gain sets I tried reproduce their duty. They stay useful for open-loop checks only, unless you remember the settings.
 
-**An early look at the current gains.** With the project copy's gains (Kp 0.05, Ki 0.0003), the simulated bath still swings by about 1 °C peak to peak one to two hours after a 1 °C setpoint step. Cutting Ki to 0.00002 brings that to under 0.1 °C. This is one model and one test, so treat it as a preview of Stage 6, not advice for the board.
+**An early look at the current gains.** With the project copy's gains (Kp 0.05, Ki 0.0003), the simulated bath still swings by about 1 °C peak to peak during the second hour of a run with a 1 °C setpoint step at 10 min. Cutting Ki to 0.00002 brings that to under 0.1 °C. This is one model and one test, so treat it as a preview of Stage 6, not advice for the board.
 
 ---
 
