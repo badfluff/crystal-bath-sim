@@ -1,6 +1,6 @@
 # Architecture (as built)
 
-*Living document. Updated at the end of each stage. Stage 1 (open-loop core), Stage 2 (closed loop) and Stage 3 (recipes, metrics, `Session`) are done. Runs are described by [scenario files](scenarios.md).*
+*Living document. Updated at the end of each stage. Stage 1 (open-loop core), Stage 2 (closed loop), Stage 3 (recipes, metrics, `Session`) and Stage 3b ([C++ engine](cpp-engine.md)) are done. Runs are described by [scenario files](scenarios.md).*
 
 ## Blocks
 
@@ -54,7 +54,7 @@ r.decisions["duty"]                                   # one entry per decision
 | Room temperature | `bathsim/profiles/rooms.py` (base class in `core/room.py`) | registry name (`ROOMS`) |
 | Open-loop runner | `core/openloop.py` | (internal) |
 | Closed-loop runner, Python engine | `core/closedloop.py` | (internal) |
-| C++ engine | `cpp/`, called from `cpp_engine.py` | `sim.engine` |
+| [C++ engine](cpp-engine.md) | `cpp/`, called from `cpp_engine.py` | `sim.engine` |
 | Scenario | `core/scenario.py` (`Scenario`, `validate`, `simulate`) | TOML file |
 | Your own controllers | `controllers/loader.py`, and `controllers/compiled.py` for [C++](cpp-controllers.md) | `controller.file` in a scenario |
 | [Session](session.md) for front ends | `session.py` (`Session`, `Event`) | (internal) |

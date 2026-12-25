@@ -403,7 +403,7 @@ Compiling only the solver step gave 1.7x, because most of the remaining time is 
 - **Done when:** both engines agree on every test scenario to a tolerance set in the stage plan, on both Windows and Linux, and a 3-day run with a C++ controller takes under 1 s on Tommy's PC.
 - **Decisions:** **[D-3b.1]** library connecting C++ to Python (pybind11 or nanobind). **[D-3b.2]** Windows compiler (the build tool is CMake). **[D-3b.3]** `double` in the simulator and `float` on the board, or the same type in both.
 
-> **Addendum to Stage 3b (25 Dec 2026).** The [Stage 3b plan](stage-3b-plan.md) is approved. Linux and WSL come first, and native Windows moves to the new Stage 3d. Decisions: nanobind (D-3b.1), `double` in the simulator and on the board (D-3b.3). D-3b.2, the Windows compiler, is now part of Stage 3d.
+> **Addendum to Stage 3b (25 Dec 2026).** The [Stage 3b plan](stage-3b-plan.md) is approved. Linux and WSL come first, and native Windows moves to the new Stage 3d. Decisions: nanobind (D-3b.1), `double` in the simulator and on the board (D-3b.3). D-3b.2, the Windows compiler, is now part of Stage 3d. Built in PRs 21 to 24.
 
 ### Stage 3c: Tuning window
 *Added 24 Dec 2026.* A small PySide6 + pyqtgraph window: one plot of temperature and target, and sliders for the controller's constants, made from `describe()`. Each change reruns the scenario through `Session`. Stage 7 grows it into the full GUI.
@@ -505,5 +505,5 @@ Built only on `bathsim.api` + `Session`:
 
 ## 10. Next steps
 1. Stages 0 to 3 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6; [stage-2-plan.md](stage-2-plan.md), PRs 9–13; [stage-3-plan.md](stage-3-plan.md), PRs 15–19).
-2. Next: the C++ engine (3b), checked with the scenarios in `configs/reference/`, then the tuning window (3c).
+2. The C++ engine (3b) is built, for Linux and WSL. Next: the tuning window (3c). Native Windows (3d) follows once the engine has proven stable.
 3. In parallel on the hardware: Tests 0–2 from `docs/experiments/test-plan.md`, including weighing the beaker and measuring heater watts. Add a tote-air sensor if possible.

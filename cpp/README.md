@@ -1,6 +1,6 @@
 # C++ engine
 
-An optional package, `bathsim-engine`, that does the same calculations as the Python simulator, much faster. The plan is in [`docs/plan/stage-3b-plan.md`](../docs/plan/stage-3b-plan.md).
+An optional package, `bathsim-engine`, that does the same calculations as the Python simulator, much faster. [How it works](../docs/cpp-engine.md).
 
 It runs on Linux and WSL, and needs `g++` 8 or newer (`sudo apt install g++`). `uv` fetches the rest.
 

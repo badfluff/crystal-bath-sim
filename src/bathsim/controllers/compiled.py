@@ -37,6 +37,14 @@ FLAGS = (
 )  # fmt: skip
 
 
+#: Added when the environment variable ``BATHSIM_CHECKED`` is ``1``: stop with a message at the
+#: first bad array index, division by zero of whole numbers, and similar mistakes.
+CHECKED_FLAGS = (
+    "-g", "-D_GLIBCXX_ASSERTIONS", "-fsanitize=undefined", "-fsanitize=bounds-strict",
+    "-fno-sanitize-recover=all",
+)  # fmt: skip
+
+
 class CompileError(ValueError):
     """The C++ file has mistakes, or there is nothing to compile it with."""
 
@@ -108,6 +116,11 @@ def _values(p: ParamsBase) -> list[float]:
 # ---- compiling ---------------------------------------------------------------------------
 
 
+def flags() -> tuple[str, ...]:
+    """The compiler options in effect."""
+    return FLAGS + (CHECKED_FLAGS if os.environ.get("BATHSIM_CHECKED") == "1" else ())
+
+
 def load(path: Path) -> type[CompiledController]:
     """Compile a ``.cpp`` file, unless that was done before, and return its controller class."""
     from bathsim import cpp_engine
@@ -131,7 +144,7 @@ def compile_file(path: Path) -> Path:
     compiler = _compiler()
     header = bathsim_engine.INCLUDE_DIR / "bathsim" / "controller.hpp"
     key = hashlib.sha256()
-    stamp = f"{compiler} {Path(compiler).stat().st_mtime_ns} {FLAGS}"
+    stamp = f"{compiler} {Path(compiler).stat().st_mtime_ns} {flags()}"
     for text in (stamp, header.read_text(encoding="utf-8"), source_text(path)):
         key.update(text.encode())
     folder = cache_dir()
@@ -141,7 +154,14 @@ def compile_file(path: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         fresh = Path(tmp) / out.name
-        command = [compiler, *FLAGS, f"-I{bathsim_engine.INCLUDE_DIR}", str(path), "-o", str(fresh)]
+        command = [
+            compiler,
+            *flags(),
+            f"-I{bathsim_engine.INCLUDE_DIR}",
+            str(path),
+            "-o",
+            str(fresh),
+        ]
         done = subprocess.run(command, capture_output=True, text=True, errors="replace")
         messages = done.stderr.replace(str(path), path.name).strip()
         if done.returncode != 0:

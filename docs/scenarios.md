@@ -46,7 +46,7 @@ uv run bathsim settings configs/scenarios/heat_to_50.toml
 
 Parameters you declare with `param(...)` can be set under `[controller.params]`. Anything you return from `telemetry()` is saved in the CSV.
 
-Controllers can also be [written in C++](cpp-controllers.md), which makes long runs about ten times faster.
+Controllers can also be [written in C++](cpp-controllers.md), which makes long runs five to ten times faster.
 
 Loading a scenario with a `file` runs that file, so only run scenarios you trust.
 

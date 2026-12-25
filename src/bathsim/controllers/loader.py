@@ -23,8 +23,8 @@ class _Loaded:
     """A file as it was when it was loaded."""
 
     text: str
-    #: ``text``, plus the text of any C++ files it includes.
-    all_text: str
+    #: Changes whenever the file has to be loaded again.
+    stamp: object
     entries: dict[str, RegistryEntry]
 
 
@@ -46,11 +46,13 @@ def load_controller_file(path: str | Path) -> dict[str, Any]:
     path = Path(path).resolve()
     try:
         text = path.read_text(encoding="utf-8")
-        all_text = compiled.source_text(path) if path.suffix == ".cpp" else text
+        # A C++ file also depends on what it includes and how it is compiled.
+        cpp = path.suffix == ".cpp"
+        stamp = (compiled.source_text(path), compiled.flags()) if cpp else text
     except OSError as exc:
         raise ControllerFileError(f"can't read {path}: {exc.strerror or exc}") from None
-    if path not in _loaded or _loaded[path].all_text != all_text:
-        _loaded[path] = _Loaded(text, all_text, _run(path, text))
+    if path not in _loaded or _loaded[path].stamp != stamp:
+        _loaded[path] = _Loaded(text, stamp, _run(path, text))
     entries = _loaded[path].entries
     for name, entry in entries.items():
         if name in CONTROLLERS:

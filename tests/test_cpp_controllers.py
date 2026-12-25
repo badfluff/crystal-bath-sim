@@ -1,8 +1,10 @@
 """Controllers written in C++: the built-in ones, and your own files."""
 
 import logging
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -35,13 +37,9 @@ BATHSIM_CONTROLLER(Level, "level", "test")
 
 
 @pytest.fixture(autouse=True)
-def clean(tmp_path, monkeypatch):
-    """A cache folder for each test, and no controllers left over from files."""
+def own_cache(tmp_path, monkeypatch):
+    """A cache folder of its own for each test."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    before = set(CONTROLLERS.names())
-    yield
-    for name in set(CONTROLLERS.names()) - before:
-        CONTROLLERS.unregister(name)
 
 
 def write(path, param="level", value=0.25, extra=""):
@@ -211,3 +209,42 @@ def test_session_reloads_an_edited_cpp_file(tmp_path):
     assert not s.is_current
     s.reload_controller()
     assert s.run()["duty"][-1] == 0.5 and "0.5" in s.result.meta["controller_source"]
+
+
+OUT_OF_BOUNDS = """
+#include <bathsim/controller.hpp>
+class Bad {
+public:
+    explicit Bad(const double*) {}
+    void reset(double) { n = 0; }
+    double update(const bathsim::Context& ctx) { history[n++] = ctx.measured; return 0; }
+private:
+    double history[3];
+    int n = 0;
+};
+BATHSIM_CONTROLLER(Bad, "bad", "Writes past the end of its array")
+"""
+
+
+def test_checked_mode_stops_at_the_bad_line(tmp_path):
+    path = tmp_path / "bad.cpp"
+    path.write_text(OUT_OF_BOUNDS)
+    code = f"""
+from bathsim import api
+from bathsim.controllers.loader import load_controller_file
+bad = load_controller_file({str(path)!r})["bad"]()
+api.run_closed_loop("empirical_fopdt", bad, 50, api.InitialConditions.rest(20), 60)
+"""
+    env = os.environ | {"BATHSIM_CHECKED": "1"}
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+    assert done.returncode != 0
+    assert "bad.cpp:7:" in done.stderr and "index 3 out of bounds" in done.stderr
+
+
+def test_checked_mode_changes_no_results(monkeypatch):
+    path = MY_PI_CPP.controller_path()
+    a, normal = api.simulate(MY_PI_CPP), load_controller_file(path)["my_pi"]
+    monkeypatch.setenv("BATHSIM_CHECKED", "1")
+    b, checked = api.simulate(MY_PI_CPP), load_controller_file(path)["my_pi"]
+    assert checked is not normal  # it was compiled again
+    np.testing.assert_array_equal(a["T_probe"], b["T_probe"])
