@@ -58,7 +58,7 @@ from typing import Any
 
 import tomli_w
 
-from bathsim.core.closedloop import SimResult, run_closed_loop
+from bathsim.core.closedloop import ENGINES, SimResult, run_closed_loop
 from bathsim.core.issues import Issue, ValidationError, errors, prefixed
 from bathsim.core.model import InitialConditions, resolve_initial
 from bathsim.core.params import ParamsBase
@@ -138,7 +138,7 @@ class InitialSpec:
 
 @dataclass(frozen=True)
 class SimSpec:
-    """Run length, recording, decision timing and random seed.
+    """Run length, recording, decision timing, random seed and engine.
 
     Without ``t_end_s``, the run lasts until the setpoint's own end.
     """
@@ -147,6 +147,7 @@ class SimSpec:
     record_dt_s: float = 1.0
     decide_on: str = "period"
     seed: int = 0
+    engine: str = "auto"
 
 
 @dataclass(frozen=True)
@@ -456,6 +457,7 @@ def _resolve(scn: Scenario) -> tuple[dict[str, Any], list[Issue]]:
         record_dt=scn.sim.record_dt_s,
         decide_on=scn.sim.decide_on,
         seed=scn.sim.seed,
+        engine=scn.sim.engine,
     )
     if room is not None and not errors(issues):
         kwargs["env"] = room.signal(t_end)
@@ -466,6 +468,14 @@ def _resolve(scn: Scenario) -> tuple[dict[str, Any], list[Issue]]:
             resolve_initial(kwargs["model"], kwargs["params"], init)
         except ValueError as exc:
             issues.append(Issue("error", "initial", str(exc)))
+    if scn.sim.engine == "cpp" and not errors(issues):
+        from bathsim import cpp_engine
+
+        blocks = (kwargs[k] for k in ("model", "solver", "sensor", "actuator"))
+        reason = cpp_engine.why_not(*blocks)
+        if reason is not None:
+            message = f'{reason}. Use "auto" or "python" to run it anyway'
+            issues.append(Issue("error", "sim.engine", message))
     return kwargs, issues
 
 
@@ -560,6 +570,9 @@ def _check_sim(sim: SimSpec, t_end: Any, sensor: Any, issues: list[Issue]) -> No
     if sim.decide_on not in ("period", "reading"):
         message = f"must be 'period' or 'reading', got {sim.decide_on!r}"
         issues.append(Issue("error", "sim.decide_on", message))
+    if sim.engine not in ENGINES:
+        message = f"must be one of {', '.join(map(repr, ENGINES))}, got {sim.engine!r}"
+        issues.append(Issue("error", "sim.engine", message))
     if isinstance(sim.seed, bool) or not isinstance(sim.seed, int) or sim.seed < 0:
         issues.append(Issue("error", "sim.seed", f"must be a whole number >= 0, got {sim.seed!r}"))
 

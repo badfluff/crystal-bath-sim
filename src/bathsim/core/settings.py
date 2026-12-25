@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from bathsim.controllers.loader import ControllerFileError, load_controller_file
+from bathsim.core.closedloop import ENGINES
 from bathsim.core.issues import Issue
 from bathsim.core.params import OptionMeta, ParamsBase
 from bathsim.core.paramsets import list_param_sets
@@ -257,6 +258,8 @@ def _sim(scn: Scenario) -> Iterable[Setting]:
     yield _named("sim.decide_on", sim.decide_on, ("period", "reading"), doc, SimSpec.decide_on)
     doc = "Random seed for the sensor's noise"
     yield Setting("sim.seed", "integer", sim.seed, doc, "", 0, is_set=sim.seed != SimSpec.seed)
+    doc = "What does the calculation (auto = C++ if it can, otherwise Python)"
+    yield _named("sim.engine", sim.engine, ENGINES, doc, SimSpec.engine)
 
 
 __all__ = ["Setting", "describe_scenario"]

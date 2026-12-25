@@ -124,7 +124,7 @@ def test_cli_settings(capsys):
 
 
 def test_progress_rises_to_one_and_changes_nothing():
-    scn = scenario(sim={"t_end_s": 3600})
+    scn = scenario(sim={"t_end_s": 3600, "engine": "python"})  # slow enough to see progress
     seen = []
     a, b = api.simulate(scn, progress=seen.append), api.simulate(scn)
     assert seen == sorted(seen) and seen[0] == 0 and seen[-1] == 1 and len(seen) > 2

@@ -74,6 +74,7 @@ def _run(args: argparse.Namespace) -> int:
             f"{path.stem}: ends at {T[-1]:.2f} °C (target {r['setpoint'][-1]:.2f}), "
             f"range {T.min():.2f} to {T.max():.2f} °C, mean duty {100 * r['duty'].mean():.1f} %"
         )
+        print(f"{path.stem}: {_engine_note(r.meta)}")
     args.out.mkdir(parents=True, exist_ok=True)
     _print_metrics(results)
     for stem, r in results.items():
@@ -91,6 +92,15 @@ def _run(args: argparse.Namespace) -> int:
     plot_closed_loop(results, title="Simulated: " + " vs ".join(results), path=png)
     print(f"saved {png}")
     return 0
+
+
+def _engine_note(meta: dict) -> str:
+    """Which engine ran, how long it took, and why it wasn't C++."""
+    took = f"{meta['wall_time_s']:.2g} s"
+    if meta["engine"] == "cpp":
+        return f"simulated by the C++ engine in {took}"
+    why = meta["why_python"]
+    return f"simulated by the Python engine in {took}" + ("" if why == "chosen" else f" ({why})")
 
 
 def _show_progress(name: str):
