@@ -69,6 +69,7 @@ from bathsim.core.settings import Setting, describe_scenario
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.data.logs import MeasuredRun, load_log
 from bathsim.engine import Model
+from bathsim.logcheck import LogComparison, clean_log, compare_with_log
 from bathsim.modelcheck import check_models, on_model
 from bathsim.session import Event, Session
 
@@ -144,6 +145,7 @@ __all__ = [
     "Event",
     "InitialConditions",
     "Issue",
+    "LogComparison",
     "MeasuredRun",
     "MetricOptions",
     "Metrics",
@@ -160,7 +162,9 @@ __all__ = [
     "Trajectory",
     "ValidationError",
     "check_models",
+    "clean_log",
     "compare",
+    "compare_with_log",
     "compute_metrics",
     "controller_files",
     "cooling_rate",

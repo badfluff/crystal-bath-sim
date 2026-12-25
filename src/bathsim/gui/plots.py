@@ -251,8 +251,8 @@ class TimePlot(QWidget):
         if not ranges:
             return
         if self.kind.key == "temperature":
-            targets = (c.trace.targets["temperature"] for c in self._curves.values())
-            ranges += [r for r in (_extent(t, lo, hi, False) for t in targets) if r]
+            targets = (c.trace.targets.get("temperature") for c in self._curves.values())
+            ranges += [r for r in (_extent(t, lo, hi, False) for t in targets if t) if r]
         y0, y1 = min(r[0] for r in ranges), max(r[1] for r in ranges)
         if self.kind.zero:
             y0, y1 = min(y0, 0.0), max(y1, 0.0)
