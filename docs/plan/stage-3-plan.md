@@ -1,6 +1,7 @@
 # Stage 3 implementation plan: recipes, metrics and Session
 
-*25 Dec 2026. **Status: approved by Tommy 25 Dec 2026, in progress.***
+*25 Dec 2026. **Status: approved by Tommy 25 Dec 2026, implemented.***
+*All five milestones are done (PRs 15 to 19). Beyond the plan, there is a `bathsim settings` command, and `Session.choose()` swaps any block.*
 
 *Read with the [roadmap](crystal-bath-simulator-roadmap.md) (§5, and Stages 3 to 3c in §8), [architecture](../architecture.md) and the [Stage 2 plan](stage-2-plan.md).*
 
@@ -266,7 +267,7 @@ M5 also adds a small set of **reference scenarios** that together use every bloc
 | M4 | `Session` | Drive it from a Python prompt |
 | M5 | 3-day example recipe with metrics, reference scenarios, docs | Read `docs/metrics.md` and `docs/session.md` |
 
-**Not in Stage 3:** any window (3c and 7), fitting and log replay (4), sweeps, model families and thinning long results for plotting (5), better controllers (6). A 3-day run still takes roughly 20 to 40 s until Stage 3b.
+**Not in Stage 3:** any window (3c and 7), fitting and log replay (4), sweeps, model families and thinning long results for plotting (5), better controllers (6). A 3-day run still takes roughly 15 to 40 s until Stage 3b.
 
 ---
 

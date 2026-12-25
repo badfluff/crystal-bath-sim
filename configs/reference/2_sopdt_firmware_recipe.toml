@@ -1,0 +1,30 @@
+# The everyday case: firmware PID, real sensor, a short recipe, and a room that changes.
+
+[model]
+name = "empirical_sopdt"
+
+[controller]
+name = "firmware_pid"
+
+[setpoint]
+kind = "recipe"
+
+[[setpoint.segments]]
+kind = "step"
+to_C = 50
+duration_h = 1.5
+
+[[setpoint.segments]]
+kind = "ramp"
+to_C = 49
+rate_C_per_h = 1.0
+
+[[setpoint.segments]]
+kind = "hold"
+duration_h = 0.5
+
+[room]
+kind = "day_night"
+mean_C = 20.6
+swing_C = 4
+warmest_at_h = 5

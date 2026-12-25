@@ -498,6 +498,6 @@ Built only on `bathsim.api` + `Session`:
 - **[D-1.1], [D-7.2]** can wait until their stages.
 
 ## 10. Next steps
-1. Stages 0 to 2 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6; [stage-2-plan.md](stage-2-plan.md), PRs 9–13).
-2. In progress: Stage 3 ([stage-3-plan.md](stage-3-plan.md)), then the C++ engine (3b) and the tuning window (3c).
+1. Stages 0 to 3 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6; [stage-2-plan.md](stage-2-plan.md), PRs 9–13; [stage-3-plan.md](stage-3-plan.md), PRs 15–19).
+2. Next: the C++ engine (3b), checked with the scenarios in `configs/reference/`, then the tuning window (3c).
 3. In parallel on the hardware: Tests 0–2 from `docs/experiments/test-plan.md`, including weighing the beaker and measuring heater watts. Add a tote-air sensor if possible.
