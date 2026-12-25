@@ -127,6 +127,18 @@ def sliding_slope(t: np.ndarray, y: np.ndarray, window_s: float) -> tuple[np.nda
     return slope, t[start]
 
 
+def cooling_rate(
+    t: np.ndarray, T: np.ndarray, window_min: float = 10.0
+) -> tuple[np.ndarray, np.ndarray]:
+    """How fast ``T`` changes, as a curve: times in seconds and slopes in °C/h.
+
+    Each slope is a straight-line fit over ``window_min``, as in the rate-error scores, and
+    belongs to the middle of its window. So the curve starts and ends half a window inside.
+    """
+    slope, start = sliding_slope(t, T, 60 * window_min)
+    return start + 30 * window_min, slope
+
+
 def count_reversals(y: np.ndarray, threshold: float) -> int:
     """How often ``y``, which should be falling, climbs more than ``threshold``.
 

@@ -130,6 +130,20 @@ class Session:
             self._remember(self._scenario)
         self._replace(scenario)
 
+    def open(self, scenario: Scenario) -> None:
+        """Start over with another scenario, such as one from a file.
+
+        Unlike :meth:`set_scenario`, this can't be undone: the history and the newest result
+        belong to the old scenario and are forgotten. Pinned results stay, to compare with.
+        """
+        self.cancel()
+        self.wait()
+        self._undo.clear()
+        self._redo.clear()
+        self._edit_start = None
+        self._result = self._error = None
+        self._replace(scenario)
+
     def choose(self, section: str, name: str | None, **values: Any) -> None:
         """Swap a block, such as ``choose("sensor", "ideal")``, and drop the old one's values.
 

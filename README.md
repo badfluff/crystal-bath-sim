@@ -14,7 +14,7 @@ The simulation itself is a C++ engine, in `engine/`. The Python package in `src/
 runs, scores them and shows them.
 
 Docs: [scenarios and recipes](docs/scenarios.md), [writing a controller](docs/controllers.md),
-[metrics](docs/metrics.md), [Session](docs/session.md), [the engine](docs/engine.md),
+[metrics](docs/metrics.md), [Session](docs/session.md), [the window](docs/gui.md), [the engine](docs/engine.md),
 [architecture](docs/architecture.md), [numerics](docs/numerics.md), the
 [PWM period study](docs/heater-averaging.md) and the [model reference](docs/models/reference/README.md).
 
@@ -25,6 +25,12 @@ uv run --extra plot bathsim run configs/scenarios/grow_3day.toml
 ```
 
 ![A 3-day cooling recipe](docs/figures/stage3_grow_3day.png)
+
+Or open it in the [window](docs/gui.md):
+
+```bash
+uv run --extra gui bathsim gui configs/scenarios/grow_3day.toml
+```
 
 Or drive a model directly from Python with a known heater power:
 

@@ -24,6 +24,7 @@ s.undo()
 | `choose_controller(name, file=None, param_set="")` | The same for the controller, built in or from your own file |
 | `choose(section, name, **values)` | The same for any block, such as `choose("sensor", "ideal")`. `choose("room", None)` removes the room section |
 | `set_scenario(scn)` | Replace everything |
+| `open(scn)` | Start over with another scenario. Forgets the history and the result, keeps the pins |
 | `undo()`, `redo()`, `can_undo`, `can_redo` | Step through the history |
 | `begin_edit()`, `end_edit()` | Everything in between is one undo step. Call them when a slider is pressed and released |
 | `scenario`, `settings`, `issues` | The current scenario, every adjustable value, and every problem |

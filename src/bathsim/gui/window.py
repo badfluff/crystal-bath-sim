@@ -1,0 +1,235 @@
+"""The main window: toolbar, menus, and panels that can be moved, detached and closed."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QSizePolicy,
+    QToolBar,
+    QToolButton,
+    QWidget,
+)
+
+from bathsim.gui.plots import KINDS, Curve, TimeAxis, TimePlot
+from bathsim.gui.theme import MODES, ThemeSwitch
+from bathsim.gui.workbench import Workbench
+
+#: Raise this when panels are added or renamed, so that older saved layouts are ignored.
+LAYOUT_VERSION = 1
+
+Area = Qt.DockWidgetArea
+
+
+class PanelTitle(QWidget):
+    """A panel's title bar: name, unit, an optional line of its own, and two buttons.
+
+    Qt moves the panel when this is dragged, and detaches it on a double-click, as long as the
+    mouse events reach the panel. Labels let them through.
+    """
+
+    def __init__(self, dock: QDockWidget, note: str = "", extra: QWidget | None = None) -> None:
+        super().__init__(dock)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(8, 3, 4, 3)
+        row.setSpacing(6)
+        name = QLabel(dock.windowTitle())
+        name.setStyleSheet("font-weight: 600;")
+        row.addWidget(name)
+        if note:
+            unit = QLabel(note)
+            unit.setProperty("dim", True)
+            unit.setMinimumWidth(1)
+            row.addWidget(unit)
+        if extra is None:
+            row.addStretch(1)
+        else:
+            row.addWidget(extra, 1)
+        for sign, tip, slot in (
+            ("❐", "Detach, or put back", lambda: dock.setFloating(not dock.isFloating())),
+            ("✕", "Close (the View menu brings it back)", dock.close),
+        ):
+            button = QToolButton(text=sign, toolTip=tip)
+            button.setProperty("plain", True)
+            button.clicked.connect(lambda _=False, s=slot: s())
+            row.addWidget(button)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, bench: Workbench, themes: ThemeSwitch) -> None:
+        super().__init__()
+        self.bench = bench
+        self.themes = themes
+        self.docks: dict[str, QDockWidget] = {}
+        self.setDockNestingEnabled(True)
+        self.setCorner(Qt.Corner.BottomLeftCorner, Area.LeftDockWidgetArea)
+
+        self.axis = TimeAxis()
+        self.plots = {k.key: TimePlot(k, self.axis, themes.theme) for k in KINDS}
+        for kind in KINDS:
+            plot = self.plots[kind.key]
+            self._add_panel(
+                kind.key, kind.title, plot, Area.RightDockWidgetArea, kind.unit, plot.header
+            )
+        self._make_actions()
+        self._arrange()
+        self._default_layout = self.saveState(LAYOUT_VERSION)
+
+        bench.file_changed.connect(self._show_title)
+        bench.scenario_changed.connect(self._show_title)
+        bench.run_changed.connect(self._show_curves)
+        bench.status_changed.connect(self._show_status)
+        themes.changed.connect(self._show_theme)
+        self._show_title()
+        self._restore()
+
+    # ---- panels --------------------------------------------------------------------------
+
+    def _add_panel(
+        self,
+        key: str,
+        title: str,
+        widget: QWidget,
+        area: Area,
+        note: str = "",
+        extra: QWidget | None = None,
+    ) -> None:
+        dock = QDockWidget(title, self)
+        dock.setObjectName(key)  # saved layouts refer to this
+        dock.setWidget(widget)
+        dock.setTitleBarWidget(PanelTitle(dock, note, extra))
+        self.addDockWidget(area, dock)
+        self.docks[key] = dock
+
+    def _arrange(self) -> None:
+        """The layout a new user sees."""
+        for dock in self.docks.values():
+            dock.setFloating(False)
+            dock.show()
+        stack = [self.docks[k.key] for k in KINDS]
+        for above, below in zip(stack, stack[1:], strict=False):
+            self.splitDockWidget(above, below, Qt.Orientation.Vertical)
+        self.resizeDocks(stack, [32, 24, 24, 20], Qt.Orientation.Vertical)
+
+    def reset_layout(self) -> None:
+        self.restoreState(self._default_layout, LAYOUT_VERSION)
+
+    def _restore(self) -> None:
+        self.resize(1360, 900)
+        prefs = self.bench.prefs
+        geometry, layout = prefs.value("geometry"), prefs.value("layout")
+        if isinstance(geometry, QByteArray):
+            self.restoreGeometry(geometry)
+        if isinstance(layout, QByteArray):
+            self.restoreState(layout, LAYOUT_VERSION)
+
+    # ---- menus and toolbar ---------------------------------------------------------------
+
+    def _make_actions(self) -> None:
+        self.open_action = self._action("&Open…", self.ask_open, QKeySequence.StandardKey.Open)
+        self.run_action = self._action("&Run", self.bench.start, "F5")
+        self.zoom_action = self._action("Show &whole run", self.axis.show_all, "Home")
+        quit_action = self._action("&Quit", self.close, QKeySequence.StandardKey.Quit)
+
+        file_menu = self.menuBar().addMenu("&File")
+        file_menu.addActions([self.open_action])
+        file_menu.addSeparator()
+        file_menu.addAction(quit_action)
+
+        view_menu = self.menuBar().addMenu("&View")
+        view_menu.addAction(self.zoom_action)
+        view_menu.addSeparator()
+        for dock in self.docks.values():
+            view_menu.addAction(dock.toggleViewAction())
+        view_menu.addAction(self._action("&Reset layout", self.reset_layout))
+        view_menu.addSeparator()
+        theme_menu = view_menu.addMenu("&Theme")
+        group = QActionGroup(self)
+        for mode in MODES:
+            title = "Same as the system" if mode == "system" else mode.capitalize()
+            action = QAction(title, self, checkable=True, checked=mode == self.themes.mode)
+            action.triggered.connect(lambda _=False, m=mode: self.themes.set_mode(m))
+            group.addAction(action)
+            theme_menu.addAction(action)
+
+        bar = QToolBar("Toolbar", self)
+        bar.setObjectName("toolbar")
+        bar.setMovable(False)
+        bar.toggleViewAction().setEnabled(False)  # or it could be hidden and never found again
+        self.toolbar = bar
+        self.addToolBar(bar)
+        bar.addActions([self.open_action, self.run_action, self.zoom_action])
+        gap = QWidget()
+        gap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        bar.addWidget(gap)
+        self.status = QLabel()
+        self.status.setContentsMargins(0, 0, 10, 0)
+        bar.addWidget(self.status)
+
+    def _action(self, title: str, slot, shortcut=None) -> QAction:
+        action = QAction(title, self)
+        action.setIconText(title.replace("&", "").rstrip("…"))
+        action.triggered.connect(lambda _=False: slot())
+        if shortcut is not None:
+            action.setShortcut(shortcut)
+        return action
+
+    # ---- files ---------------------------------------------------------------------------
+
+    def ask_open(self) -> None:
+        folder = str(self.bench.path.parent if self.bench.path else Path.cwd())
+        name, _ = QFileDialog.getOpenFileName(
+            self, "Open a scenario", folder, "Scenarios (*.toml);;All files (*)"
+        )
+        if name:
+            self.open_file(Path(name))
+
+    def open_file(self, path: Path) -> bool:
+        """Open a scenario, or explain why not."""
+        try:
+            self.bench.open(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Can't open this file", str(exc))
+            return False
+        return True
+
+    def closeEvent(self, event) -> None:
+        self.bench.prefs.setValue("geometry", self.saveGeometry())
+        self.bench.prefs.setValue("layout", self.saveState(LAYOUT_VERSION))
+        self.bench.close()
+        super().closeEvent(event)
+
+    # ---- showing -------------------------------------------------------------------------
+
+    def _show_title(self) -> None:
+        edited = " (edited)" if self.bench.edited else ""
+        self.setWindowTitle(f"{self.bench.name}{edited} – Crystal bath simulator")
+
+    def _show_status(self) -> None:
+        self.status.setText(self.bench.status)
+        self.status.setProperty("bad", self.bench.status_is_bad)
+        self.status.style().polish(self.status)
+
+    def curves(self) -> dict[str, Curve]:
+        """What the plots should show, with the current run first."""
+        run = self.bench.run
+        return {} if run is None else {"current": Curve("Current", 0, run.trace)}
+
+    def _show_curves(self) -> None:
+        curves = self.curves()
+        if curves:
+            self.axis.set_end(max(c.trace.end_h for c in curves.values()))
+        for plot in self.plots.values():
+            plot.set_curves(curves)
+
+    def _show_theme(self) -> None:
+        for plot in self.plots.values():
+            plot.set_theme(self.themes.theme)

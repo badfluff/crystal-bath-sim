@@ -52,6 +52,7 @@ r.decisions["duty"]                                   # one entry per decision
 | [Scenarios](scenarios.md) | `core/scenario.py` |
 | Settings list for front ends, `api.describe(scenario)` | `core/settings.py` |
 | [Session](session.md) for front ends | `session.py` |
+| [The window](gui.md) | `gui/` |
 | Targets and room temperatures | `profiles/` |
 | [Your own controllers](controllers.md): compile, load, replay a log | `controllers/` |
 | [Scores](metrics.md) | `core/metrics.py` |
