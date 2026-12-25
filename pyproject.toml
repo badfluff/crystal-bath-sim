@@ -6,14 +6,13 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",
-    "scipy>=1.13",
     "tomli-w>=1.2.0",
+    "bathsim-engine",
 ]
 
 [project.optional-dependencies]
 plot = ["matplotlib>=3.8"]
 gui = ["PySide6>=6.7", "pyqtgraph>=0.13.7"]
-cpp = ["bathsim-engine"]
 
 [project.scripts]
 bathsim = "bathsim.__main__:main"
@@ -22,6 +21,7 @@ bathsim = "bathsim.__main__:main"
 dev = [
     "pytest>=8",
     "ruff>=0.6",
+    "scipy>=1.13",
 ]
 
 [build-system]

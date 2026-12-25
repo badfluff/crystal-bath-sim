@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from conftest import EXAMPLES
+from helpers import write_level
 
 from bathsim import api
 from bathsim.__main__ import main
@@ -29,32 +30,14 @@ FULL = {
     "sim": {"t_end_s": 900, "record_dt_s": 5, "seed": 3},
 }  # fmt: skip
 
-USER_CONTROLLER = """
-from dataclasses import dataclass
-from bathsim.core.controller import Controller
-from bathsim.core.params import ParamsBase, param
-from bathsim.core.registry import register_controller
-
-@dataclass(frozen=True)
-class P(ParamsBase):
-    level: float = param({level}, unit="", min=0, max=1, doc="duty")
-
-@register_controller("{name}", description="test")
-class C(Controller):
-    Params = P
-    def update(self, ctx):
-        return self.p.level
-"""
-
 
 @pytest.fixture
 def scn():
     return Scenario.from_dict(FULL)
 
 
-def write_controller(path, name="mine", level=0.3):
-    path.write_text(USER_CONTROLLER.format(name=name, level=level), encoding="utf-8")
-    return path
+def write_controller(path, name="mine", value=0.3):
+    return write_level(path, name=name, value=value)
 
 
 def minimal(**controller):
@@ -84,7 +67,7 @@ def test_simulate_uses_every_section(scn):
     # Session 2's set, with one change on top
     assert m["controller_params"]["Ki"] == 0.001 and m["controller_params"]["Kp"] == 0.03
     assert m["sensor_params"]["noise_std_C"] == 0.02 and m["seed"] == 3
-    assert m["actuator"] == "SlowPWM" and m["actuator_params"]["period_s"] == 10
+    assert m["actuator"] == "slow_pwm" and m["actuator_params"]["period_s"] == 10
     assert "max_step_s=2" in m["solver"]
     assert r["T_room"][0] == 21 and r.t[1] == 5 and r.t[-1] == 900
     assert r["setpoint"][-1] == 49
@@ -165,25 +148,25 @@ def test_bad_toml_names_the_file(tmp_path):
 
 
 def test_controller_file_is_relative_to_the_scenario(tmp_path):
-    write_controller(tmp_path / "mine.py")
-    scn = Scenario.from_dict(minimal(name="mine", file="mine.py"), base_dir=tmp_path)
+    write_controller(tmp_path / "mine.cpp")
+    scn = Scenario.from_dict(minimal(name="mine", file="mine.cpp"), base_dir=tmp_path)
     assert api.simulate(scn)["duty"][-1] == 0.3
     # Saved into another folder, it still finds the same file.
     moved = api.load_scenario(api.save_scenario(scn, tmp_path / "sub" / "s.toml"))
-    assert moved.controller.file == "../mine.py"
+    assert moved.controller.file == "../mine.cpp"
     assert api.simulate(moved)["duty"][-1] == 0.3
 
 
 def test_edited_file_is_picked_up(tmp_path):
-    f = write_controller(tmp_path / "mine.py", level=0.3)
+    f = write_controller(tmp_path / "mine.cpp", value=0.3)
     scn = Scenario.from_dict(minimal(name="mine", file=str(f)))
     assert api.simulate(scn)["duty"][-1] == 0.3
-    write_controller(f, level=0.6)
+    write_controller(f, value=0.6)
     assert api.simulate(scn)["duty"][-1] == 0.6
 
 
 def test_two_files_may_share_a_controller_name(tmp_path):
-    files = [write_controller(tmp_path / f"{v}.py", level=v / 10) for v in (2, 4)]
+    files = [write_controller(tmp_path / f"{v}.cpp", value=v / 10) for v in (2, 4)]
     scns = [Scenario.from_dict(minimal(name="mine", file=str(f))) for f in files]
     assert [api.simulate(s)["duty"][-1] for s in (*scns, scns[0])] == [0.2, 0.4, 0.2]
 
@@ -195,20 +178,21 @@ def test_controller_file_mistakes(tmp_path):
         return str(found[0])
 
     names = CONTROLLERS.names()
-    assert "can't read" in issue(tmp_path / "missing.py")
-    (tmp_path / "broken.py").write_text("x = 1 / 0")
-    assert "ZeroDivisionError" in issue(tmp_path / "broken.py")
-    (tmp_path / "empty.py").write_text("x = 1")
-    assert "doesn't register" in issue(tmp_path / "empty.py")
-    assert "already registered" in issue(write_controller(tmp_path / "c.py", "bang_bang"))
+    assert "can't read" in issue(tmp_path / "missing.cpp")
+    assert "in a .cpp file" in issue(tmp_path / "old.py")
+    (tmp_path / "broken.cpp").write_text("int x = ;")
+    assert "broken.cpp:1:" in issue(tmp_path / "broken.cpp")
+    (tmp_path / "empty.cpp").write_text("int x = 1;")
+    assert "BATHSIM_CONTROLLER" in issue(tmp_path / "empty.cpp")
+    assert "built-in controller" in issue(write_controller(tmp_path / "c.cpp", "bang_bang"))
     assert CONTROLLERS.names() == names  # failed files leave nothing behind
-    assert "It has: mine" in issue(write_controller(tmp_path / "d.py"), "other")
+    assert "It has: mine" in issue(write_controller(tmp_path / "d.cpp"), "other")
 
 
 def test_failed_reload_keeps_the_last_good_version(tmp_path):
-    f = write_controller(tmp_path / "mine.py")
-    good = load_controller_file(f)["mine"]
-    f.write_text("x = 1 / 0")
+    f = write_controller(tmp_path / "mine.cpp")
+    good = load_controller_file(f)
+    f.write_text("int x = ;")
     with pytest.raises(ControllerFileError):
         load_controller_file(f)
     assert CONTROLLERS.get("mine") is good

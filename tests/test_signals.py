@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from bathsim.core.signals import DelayLine, PiecewiseConstant
+from bathsim.core.signals import PiecewiseConstant
 
 
 def test_piecewise_values():
@@ -34,48 +34,3 @@ def test_piecewise_shifted():
 def test_piecewise_rejects_bad_input(times, values):
     with pytest.raises(ValueError):
         PiecewiseConstant(times, values)
-
-
-def test_delay_line_basic():
-    d = DelayLine(10.0, u_before_W=5.0)
-    d.push(0.0, 100.0)
-    d.push(30.0, 0.0)
-    assert d.value_at(9.9) == 5.0
-    assert d.value_at(10.0) == 100.0
-    assert d.value_at(39.9) == 100.0
-    assert d.value_at(40.0) == 0.0
-    np.testing.assert_array_equal(d.breakpoints(0, 100), [10.0, 40.0])
-    # segment just after a breakpoint is robust to float error at the boundary
-    assert d.value_on(10.0, 11.0) == 100.0
-
-
-def test_delay_line_zero_delay_is_passthrough():
-    d = DelayLine(0.0)
-    d.push(0.0, 1.0)
-    d.push(2.0, 3.0)
-    assert d.value_on(0, 2) == 1.0 and d.value_on(2, 4) == 3.0
-
-
-def test_delay_line_float_boundary():
-    # 0.1 + 0.2 style: delayed breakpoint not exactly representable
-    d = DelayLine(0.3, 0.0)
-    d.push(0.1, 1.0)
-    (bp,) = d.breakpoints(0, 1)
-    assert d.value_on(bp, bp + 0.5) == 1.0
-    assert d.value_on(0.0, bp) == 0.0
-
-
-def test_delay_line_push_rules_and_prune():
-    d = DelayLine(5.0)
-    d.push(0.0, 1.0)
-    d.push(0.0, 2.0)  # same time replaces
-    assert len(d) == 1 and d.value_at(10) == 2.0
-    with pytest.raises(ValueError):
-        d.push(-1.0, 0.0)
-    for t in range(1, 20):
-        d.push(float(t), float(t))
-    d.prune(18.0)  # outputs at t >= 18 need commands from t >= 13
-    assert d.value_at(18.0) == 13.0 and d.value_at(30.0) == 19.0
-    assert len(d) == 7
-    with pytest.raises(ValueError):
-        DelayLine(-1.0)

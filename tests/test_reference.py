@@ -27,7 +27,7 @@ def test_every_block_is_covered():
     assert used(lambda s: s.sensor.name) == registered(api.list_sensors())
     assert used(lambda s: s.actuator.name) == registered(api.list_actuators())
     assert used(lambda s: s.room and s.room.name) == registered(api.list_rooms())
-    assert used(lambda s: s.solver.name) == registered(api.list_solvers()) - {"scipy"}
+    assert used(lambda s: s.solver.name) == registered(api.list_solvers())
     assert used(lambda s: s.initial.mode) == {"rest", "steady", "explicit"}
     assert used(lambda s: s.sim.decide_on) == {"period", "reading"}
     segments = [x for s in SCENARIOS.values() for x in s.setpoint.params.get("segments", [])]

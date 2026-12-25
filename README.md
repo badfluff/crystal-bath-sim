@@ -58,7 +58,8 @@ tr["T_probe"], tr["T_plate"], tr["T_tote"]
 
 ## Development
 
-Requires [uv](https://docs.astral.sh/uv/).
+Requires Linux or WSL, [uv](https://docs.astral.sh/uv/) and `g++` (`sudo apt install g++`). `uv sync` also builds the
+[C++ engine](cpp/README.md).
 
 ```bash
 uv sync                 # create .venv with dev tools
@@ -68,5 +69,4 @@ uv run ruff format .    # format
 uv run bathsim --help   # CLI
 ```
 
-Optional extras: `uv sync --extra plot` (matplotlib), `uv sync --extra gui` (PySide6 + pyqtgraph),
-`uv sync --extra cpp` (the [C++ engine](cpp/README.md); Linux and WSL, needs `g++`).
+Optional extras: `uv sync --extra plot` (matplotlib), `uv sync --extra gui` (PySide6 + pyqtgraph).

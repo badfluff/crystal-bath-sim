@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 from bathsim import api
-from bathsim.controllers.firmware_pid import FirmwarePID
 
 
 @pytest.mark.parametrize("decide_on", ["reading", "period"])
@@ -21,7 +20,7 @@ def test_predicts_session_2(log_dir, decide_on):
     gains = api.find_param_set("firmware_pid", "session2_2026-07-15").params
     r = api.run_closed_loop(
         "empirical_sopdt",
-        FirmwarePID(gains),
+        api.CONTROLLERS.get("firmware_pid")(gains),
         50.0,
         api.InitialConditions.rest(22.0),
         float(t1 - t0),

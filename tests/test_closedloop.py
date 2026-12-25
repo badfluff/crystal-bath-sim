@@ -1,50 +1,34 @@
 """The closed-loop runner, checked against the open-loop runner and against hand calculations."""
 
 import math
-from dataclasses import dataclass
 
 import numpy as np
 import pytest
+from helpers import exact_1node, own_controller, write_level
 
 from bathsim import api
-from bathsim.actuators.heater import Averaged, SlowPWM
-from bathsim.controllers.basic import ConstantDuty
-from bathsim.controllers.firmware_pid import FirmwarePID
-from bathsim.core.controller import Controller
+from bathsim.controllers.loader import load_controller_file
 from bathsim.core.model import Env, InitialConditions
-from bathsim.core.params import ParamsBase, param
 from bathsim.core.registry import ACTUATORS, CONTROLLERS, MODELS, SENSORS
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.profiles.setpoints import Ramp, Step
-from bathsim.sensors.ds18b20 import DS18B20
-from bathsim.sensors.ideal import Ideal
+
+Averaged, SlowPWM = ACTUATORS.get("averaged"), ACTUATORS.get("slow_pwm")
+DS18B20, Ideal = SENSORS.get("ds18b20"), SENSORS.get("ideal")
+ConstantDuty, FirmwarePID = CONTROLLERS.get("constant_duty"), CONTROLLERS.get("firmware_pid")
 
 REST = InitialConditions.rest(20.0)
 
 
-@dataclass(frozen=True)
-class PParams(ParamsBase):
-    Kp: float = param(0.02, unit="1/°C", min=0, max=10, doc="gain")
+@pytest.fixture
+def Spy():
+    """Records what it sees as telemetry, and cycles through duties, some out of range."""
+    return own_controller("spy")
 
 
-class POnly(Controller):
-    Params = PParams
-
-    def update(self, ctx):
-        return self.p.Kp * (ctx.setpoint - ctx.measured)
-
-
-class Spy(Controller):
-    """Records every context and cycles through duties, including out-of-range ones."""
-
-    Params = PParams
-
-    def reset(self, initial_duty=0.0):
-        self.seen, self.initial_duty = [], initial_duty
-
-    def update(self, ctx):
-        self.seen.append(ctx)
-        return (0.2, 1.5, -0.3, 0.7)[len(self.seen) % 4]
+@pytest.fixture
+def POnly():
+    return own_controller("p_only")
 
 
 # ---- the plant is driven correctly -------------------------------------------------------
@@ -82,7 +66,7 @@ def test_room_temperature_change_reaches_the_plant():
 # ---- the loop is closed correctly --------------------------------------------------------
 
 
-def test_matches_the_exact_difference_equation():
+def test_matches_the_exact_difference_equation(POnly):
     """A P controller on the 1-node model is T[k+1] = a·T[k] + b·u[k], solved by hand."""
     P, Kp = 20.0, 0.02
     r = api.run_closed_loop(
@@ -90,16 +74,14 @@ def test_matches_the_exact_difference_equation():
         actuator=Averaged(period_s=P), record_dt=P,
     )  # fmt: skip
     p = MODELS.get("theoretical_1node").Params()
-    R = p.R_water_room_K_per_W
-    a = math.exp(-P / p.tau_s)
     T = [20.0]
     for _ in range(100):
         duty = min(max(Kp * (50 - T[-1]), 0), 1)
-        T.append(20 + a * (T[-1] - 20) + R * (1 - a) * 180 * duty)
+        T.append(exact_1node(P, T[-1], 180 * duty, 20, p))
     assert np.abs(r["T_probe"] - T).max() < 1e-8
 
 
-def test_proportional_control_settles_at_the_predicted_offset():
+def test_proportional_control_settles_at_the_predicted_offset(POnly):
     r = api.run_closed_loop(
         "theoretical_1node", POnly(Kp=0.02), 50, REST, 6 * 3600, sensor="ideal", record_dt=60
     )
@@ -116,24 +98,24 @@ def test_steady_start_stays_put():
 # ---- timing ------------------------------------------------------------------------------
 
 
-def test_one_decision_per_period_and_every_reading_delivered_once():
-    spy = Spy()
+def test_one_decision_per_period_and_every_reading_delivered_once(Spy):
     r = api.run_closed_loop(
-        "empirical_sopdt", spy, 50, REST, 100, actuator=Averaged(period_s=10), record_dt=0.5
+        "empirical_sopdt", Spy(), 50, REST, 100, actuator=Averaged(period_s=10), record_dt=0.5
     )
-    t = [c.t for c in spy.seen]
-    assert t == pytest.approx([0.75 + 10 * k for k in range(10)])
-    assert all(c.dt == 10 for c in spy.seen)
+    d, ready = r.decisions, r.readings["t_ready"]
+    assert d["t"] == pytest.approx([0.75 + 10 * k for k in range(10)])
+    assert (d["dt"] == 10).all()
     # Readings keep arriving, but the heater command changes only at the period starts.
-    assert len(r.readings["t_ready"]) == 122
+    assert len(ready) == 122
     changes = r.t[1:][np.diff(r["u_cmd_W"]) != 0]
-    assert changes == pytest.approx([math.ceil(2 * x) / 2 for x in t])
+    assert changes == pytest.approx([math.ceil(2 * x) / 2 for x in d["t"]])
     # Each decision sees everything that became ready since the last one, and nothing newer.
-    got = [x.t_ready for c in spy.seen for x in c.readings]
-    assert got == pytest.approx(r.readings["t_ready"][: len(got)])
-    for c in spy.seen:
-        assert c.readings[-1].t_ready <= c.t + 1e-9 < c.readings[-1].t_ready + 0.82
-        assert c.measured == c.readings[-1].T_C
+    last = np.cumsum(d["n_readings"]).astype(int) - 1
+    first = np.concatenate([[0], last[:-1] + 1])
+    assert np.array_equal(d["first_ready"], ready[first])
+    assert np.array_equal(d["last_ready"], ready[last])
+    assert (ready[last] <= d["t"] + 1e-9).all() and (d["t"] < ready[last] + 0.82).all()
+    assert np.array_equal(d["seen_measured"], d["last_T"])
 
 
 def test_readings_describe_the_probe_when_they_were_sampled():
@@ -146,19 +128,18 @@ def test_readings_describe_the_probe_when_they_were_sampled():
     assert r.readings["t_ready"] - r.readings["t_sample"] == pytest.approx(0.75)
 
 
-def test_deciding_at_every_reading():
-    spy = Spy()
-    r = api.run_closed_loop("empirical_sopdt", spy, 50, REST, 60, decide_on="reading")
+def test_deciding_at_every_reading(Spy):
+    r = api.run_closed_loop("empirical_sopdt", Spy(), 50, REST, 60, decide_on="reading")
     assert np.array_equal(r.decisions["t"], r.readings["t_ready"])
-    assert spy.seen[0].dt == 0  # like the firmware's first call
-    assert [c.dt for c in spy.seen[1:]] == pytest.approx([0.82] * (len(spy.seen) - 1))
+    dt = r.decisions["dt"]
+    assert dt[0] == 0  # like the firmware's first call
+    assert dt[1:] == pytest.approx([0.82] * (len(dt) - 1))
 
 
-def test_period_shorter_than_the_sensor_gives_empty_readings():
-    spy = Spy()
-    api.run_closed_loop("empirical_sopdt", spy, 50, REST, 20, actuator=Averaged(period_s=0.2))
-    assert any(c.readings == () for c in spy.seen)
-    assert sum(len(c.readings) for c in spy.seen) == 24
+def test_period_shorter_than_the_sensor_gives_empty_readings(Spy):
+    r = api.run_closed_loop("empirical_sopdt", Spy(), 50, REST, 20, actuator=Averaged(period_s=0.2))
+    n = r.decisions["n_readings"]
+    assert (n == 0).any() and n.sum() == 24
 
 
 def test_averaged_and_pwm_deliver_the_same_energy():
@@ -176,18 +157,18 @@ def test_averaged_and_pwm_deliver_the_same_energy():
 # ---- limits, setpoints, bookkeeping ------------------------------------------------------
 
 
-def test_duty_is_limited_and_the_raw_value_kept():
+def test_duty_is_limited_and_the_raw_value_kept(Spy):
     r = api.run_closed_loop("empirical_sopdt", Spy(), 50, REST, 60)
     assert set(r.decisions["duty_raw"]) == {0.2, 1.5, -0.3, 0.7}
     assert set(r.decisions["duty"]) == {0.2, 1.0, 0.0, 0.7}
 
 
-def test_controller_sees_the_setpoint_and_its_future():
-    spy, ramp = Spy(), Ramp(from_C=50, to_C=40, rate_C_per_h=60)
-    r = api.run_closed_loop("empirical_sopdt", spy, ramp, REST, 60)
-    c = spy.seen[10]
-    assert c.setpoint == ramp.value(c.t)
-    assert c.setpoint_at(c.t + 300) == ramp.value(c.t + 300)
+def test_controller_sees_the_setpoint_and_its_future(Spy):
+    ramp = Ramp(from_C=50, to_C=40, rate_C_per_h=60)
+    r = api.run_closed_loop("empirical_sopdt", Spy(), ramp, REST, 60)
+    d = r.decisions
+    assert d["seen_setpoint"] == pytest.approx([ramp.value(t) for t in d["t"]], abs=1e-12)
+    assert d["ahead"] == pytest.approx([ramp.value(t + 300) for t in d["t"]], abs=1e-12)
     assert r["setpoint"] == pytest.approx([ramp.value(t) for t in r.t])
 
 
@@ -199,12 +180,12 @@ def test_values_before_the_first_reading():
     assert r["duty"][6] == 0 and r["duty"][7] > 0
 
 
-def test_steady_start_hands_over_the_holding_duty():
-    spy = Spy()
+def test_steady_start_hands_over_the_holding_duty(Spy):
     init = InitialConditions.steady(50.0, 20.0)
-    r = api.run_closed_loop("empirical_sopdt", spy, 50, init, 10)
-    assert spy.initial_duty == pytest.approx(30 / 1.278 / 180)
-    assert r["duty"][0] == spy.initial_duty
+    r = api.run_closed_loop("empirical_sopdt", Spy(), 50, init, 10)
+    held = r.decisions["initial_duty"][0]
+    assert held == pytest.approx(30 / 1.278 / 180)
+    assert r["duty"][0] == held
 
 
 def test_same_seed_same_run():
@@ -230,13 +211,10 @@ def test_bad_arguments(kw):
         api.run_closed_loop("empirical_sopdt", "firmware_pid", 50, REST, **args)
 
 
-def test_non_finite_duty_is_an_error():
-    class Broken(POnly):
-        def update(self, ctx):
-            return math.nan
-
-    with pytest.raises(ValueError, match="Broken returned nan"):
-        api.run_closed_loop("empirical_sopdt", Broken(), 50, REST, 10)
+def test_non_finite_duty_is_an_error(tmp_path):
+    broken = load_controller_file(write_level(tmp_path / "level.cpp", extra=" / 0.0"))
+    with pytest.raises(ValueError, match=r"level returned inf at t = 0\.75 s"):
+        api.run_closed_loop("empirical_sopdt", broken(), 50, REST, 10)
 
 
 @pytest.mark.parametrize("model", MODELS.names())

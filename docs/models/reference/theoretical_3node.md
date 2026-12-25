@@ -7,8 +7,6 @@ Same beaker and plate on an open bench: they lose heat to the room directly (no 
 - **Family:** physics
 - **States:** `T_plate`, `T_water`, `T_probe`
 - **Outputs:** `T_probe`, `T_water`, `T_plate`, `P_loss_W`, `P_into_water_W`
-- **Env inputs:** `T_room`, `stirrer_on`
-- **Capabilities:** hold_power, linearize
 - **Default parameter set:** `theoretical_3node__first_principles`
 
 | Parameter | Default | Unit | Min | Max | Description | Source |
@@ -32,29 +30,28 @@ Same beaker and plate on an open bench: they lose heat to the room directly (no 
 ## Notes from the source
 
 ```text
-Physics models: lumped thermal RC networks of the hot plate, beaker and tote.
+Physics models: heat flowing between the hot plate, the water, the tote and the room.
 
-``theoretical_4node`` (default physics model) — beaker on the hot plate inside a closed tote::
+theoretical_4node (the default physics model) is the beaker on the hot plate in a closed tote:
 
-    P_stir   = P_stir_W if env.stirrer_on else 0
-    Q_pw     = (T_plate − T_water) / R_plate_water
-    Q_pt     = (T_plate − T_tote)  / R_plate_tote
-    Q_wt     = (T_water − T_tote)  / R_water_tote
-    Q_rad    = eps·σ·A_rad·((T_water+273.15)⁴ − (T_tote+273.15)⁴)   if radiation == "explicit"
-    Q_evap   = k_evap · (p_sat(T_water) − rh_surround · p_sat(T_tote))   # net evaporation
-    Q_tr     = (T_tote − T_room) / R_tote_room
+    Q_pw   = (T_plate − T_water) / R_plate_water
+    Q_pt   = (T_plate − T_tote)  / R_plate_tote
+    Q_wt   = (T_water − T_tote)  / R_water_tote
+    Q_rad  = eps·σ·A_rad·((T_water+273.15)⁴ − (T_tote+273.15)⁴)     if radiation is "explicit"
+    Q_evap = k_evap · (p_sat(T_water) − rh_surround · p_sat(T_tote))   net evaporation
+    Q_tr   = (T_tote − T_room) / R_tote_room
 
-    C_plate · dT_plate/dt = u − Q_pw − Q_pt
-    C_water · dT_water/dt = Q_pw − Q_wt − Q_rad − Q_evap + P_stir
+    C_plate · dT_plate/dt   = u − Q_pw − Q_pt
+    C_water · dT_water/dt   = Q_pw − Q_wt − Q_rad − Q_evap + P_stir     P_stir only if stirring
     tau_probe · dT_probe/dt = T_water − T_probe
-    C_tote  · dT_tote/dt  = Q_wt + Q_rad + Q_evap + Q_pt − Q_tr
+    C_tote · dT_tote/dt     = Q_wt + Q_rad + Q_evap + Q_pt − Q_tr
 
-Evaporated heat condenses inside the tote, so it reappears in the tote equation. Evaporation
-is net: with saturated surroundings (``rh_surround = 1``) it stops when water and tote are at
-the same temperature, so the bath settles exactly at ambient.
+Evaporated water condenses inside the tote, so its heat reappears in the tote equation.
+Evaporation is net: with saturated surroundings (rh_surround = 1) it stops when water and tote
+are equally warm, so the bath settles exactly at the temperature around it.
 
-``theoretical_3node`` — the same beaker and plate on an open bench: ``T_tote`` is replaced by
-``T_room`` everywhere and the tote equation is removed.
+theoretical_3node is the same beaker and plate on an open bench: T_room takes the place of
+T_tote everywhere, and the tote equation is gone.
 
 Think of it as a circuit: temperature = voltage, heat flow = current, heat capacity =
 capacitor, thermal resistance = resistor, heater = current source, room = voltage source.

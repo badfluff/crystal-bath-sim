@@ -17,12 +17,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import overload
 
-import bathsim.actuators  # noqa: F401  (registers built-in actuators)
 import bathsim.controllers  # noqa: F401  (registers built-in controllers)
-import bathsim.models  # noqa: F401  (registers built-in models)
 import bathsim.profiles  # noqa: F401  (registers built-in setpoints and rooms)
-import bathsim.sensors  # noqa: F401  (registers built-in sensors)
-import bathsim.solvers  # noqa: F401  (registers built-in solvers)
 from bathsim.controllers.loader import load_controller_file
 from bathsim.controllers.replay import ControllerReplay, replay_controller
 from bathsim.core.closedloop import SimResult, SimulationCancelled, run_closed_loop
@@ -37,7 +33,7 @@ from bathsim.core.metrics import (
     compute_metrics,
     score_phase,
 )
-from bathsim.core.model import Env, InitialConditions, capabilities
+from bathsim.core.model import Env, InitialConditions
 from bathsim.core.openloop import Trajectory, run_open_loop, standard_input
 from bathsim.core.params import ParamInfo, ParamsBase
 from bathsim.core.paramsets import (
@@ -63,6 +59,7 @@ from bathsim.core.setpoint import Phase
 from bathsim.core.settings import Setting, describe_scenario
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.data.logs import MeasuredRun, load_log
+from bathsim.engine import Model
 from bathsim.session import Event, Session
 
 
@@ -72,7 +69,7 @@ def list_models() -> list[RegistryEntry]:
 
 
 def list_solvers() -> list[RegistryEntry]:
-    """Registered ODE solvers."""
+    """Registered solvers."""
     return SOLVERS.list()
 
 
@@ -118,9 +115,13 @@ def describe(what):
     return describe_scenario(what) if isinstance(what, Scenario) else what.describe()
 
 
-def model_capabilities(model: str) -> frozenset[str]:
-    """Optional capabilities (``linearize``, ``hold_power``, ...) of a registered model."""
-    return capabilities(MODELS.get(model)())
+def make_model(name: str, param_set: str = "", **changes: float | str) -> Model:
+    """A model to ask questions, for example its steady state or its linearization.
+
+    ``param_set`` is the name of a set (default: the model's own), and ``changes`` go on top.
+    """
+    ps = find_param_set(name, param_set) if param_set else default_param_set(name)
+    return MODELS.get(name)(ps.params, **changes)
 
 
 __all__ = [
@@ -136,6 +137,7 @@ __all__ = [
     "MeasuredRun",
     "MetricOptions",
     "Metrics",
+    "Model",
     "ParamInfo",
     "ParamSet",
     "Phase",
@@ -164,7 +166,7 @@ __all__ = [
     "load_log",
     "load_param_set",
     "load_scenario",
-    "model_capabilities",
+    "make_model",
     "replay_controller",
     "run_closed_loop",
     "run_open_loop",

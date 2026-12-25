@@ -1,4 +1,4 @@
-// Controllers as the engine sees them, and loading compiled ones from a library file.
+// Loading compiled controllers, and calling them.
 #pragma once
 
 #include <string>
@@ -7,18 +7,6 @@
 #include "bathsim/controller.hpp"
 
 namespace bathsim {
-
-// Anything that can decide a duty: a compiled controller, or a Python one behind an adapter.
-class Controller {
-public:
-    virtual ~Controller() = default;
-    // For error messages.
-    virtual std::string name() const = 0;
-    virtual void reset(double initial_duty) = 0;
-    virtual double update(const Context& ctx) = 0;
-    virtual int n_telemetry() const = 0;
-    virtual void telemetry(double* out) const = 0;
-};
 
 // An opened controller library. It stays loaded until the program ends, so controllers made from
 // it can never outlive their code.
@@ -32,19 +20,20 @@ private:
     const ControllerApi* api_;
 };
 
-class CompiledController : public Controller {
+// One controller from a library, with its own parameters and memory.
+class Controller {
 public:
     // `params` in the order of the library's list.
-    CompiledController(const ControllerLibrary& library, const std::vector<double>& params);
-    ~CompiledController() override;
-    CompiledController(const CompiledController&) = delete;
-    CompiledController& operator=(const CompiledController&) = delete;
+    Controller(const ControllerLibrary& library, const std::vector<double>& params);
+    ~Controller();
+    Controller(const Controller&) = delete;
+    Controller& operator=(const Controller&) = delete;
 
-    std::string name() const override { return api_.name; }
-    void reset(double initial_duty) override { api_.reset(self_, initial_duty); }
-    double update(const Context& ctx) override { return api_.update(self_, &ctx); }
-    int n_telemetry() const override { return api_.n_telemetry; }
-    void telemetry(double* out) const override { api_.telemetry(self_, out); }
+    std::string name() const { return api_.name; }
+    void reset(double initial_duty) { api_.reset(self_, initial_duty); }
+    double update(const Context& ctx) { return api_.update(self_, &ctx); }
+    int n_telemetry() const { return api_.n_telemetry; }
+    void telemetry(double* out) const { api_.telemetry(self_, out); }
 
 private:
     const ControllerApi& api_;

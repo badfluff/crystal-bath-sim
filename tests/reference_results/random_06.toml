@@ -54,4 +54,3 @@ t_end_s = 1045.9018691122105
 record_dt_s = 15.261491563400002
 decide_on = "period"
 seed = 6
-engine = "auto"

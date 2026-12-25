@@ -7,15 +7,12 @@ name = "bathsim"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [
+    { name = "bathsim-engine" },
     { name = "numpy" },
-    { name = "scipy" },
     { name = "tomli-w" },
 ]
 
 [package.optional-dependencies]
-cpp = [
-    { name = "bathsim-engine" },
-]
 gui = [
     { name = "pyqtgraph" },
     { name = "pyside6" },
@@ -28,24 +25,25 @@ plot = [
 dev = [
     { name = "pytest" },
     { name = "ruff" },
+    { name = "scipy" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "bathsim-engine", marker = "extra == 'cpp'", directory = "cpp" },
+    { name = "bathsim-engine", directory = "cpp" },
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pyqtgraph", marker = "extra == 'gui'", specifier = ">=0.13.7" },
     { name = "pyside6", marker = "extra == 'gui'", specifier = ">=6.7" },
-    { name = "scipy", specifier = ">=1.13" },
     { name = "tomli-w", specifier = ">=1.2.0" },
 ]
-provides-extras = ["plot", "gui", "cpp"]
+provides-extras = ["plot", "gui"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.6" },
+    { name = "scipy", specifier = ">=1.13" },
 ]
 
 [[package]]

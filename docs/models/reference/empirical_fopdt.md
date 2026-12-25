@@ -7,8 +7,6 @@ First-order-plus-dead-time fit. Fits this plant poorly (RMS 0.58 °C on session 
 - **Family:** data-driven
 - **States:** `x1`
 - **Outputs:** `T_probe`
-- **Env inputs:** `T_room`
-- **Capabilities:** hold_power, linearize
 - **Default parameter set:** `empirical_fopdt__session5_2026-12-21`
 
 | Parameter | Default | Unit | Min | Max | Description | Source |
@@ -20,22 +18,18 @@ First-order-plus-dead-time fit. Fits this plant poorly (RMS 0.58 °C on session 
 ## Notes from the source
 
 ```text
-Data-driven models: chains of first-order lags plus a pure delay, fitted to logs.
+Data-driven models: one or two first-order lags after a dead time, fitted to logs.
 
-All are written in deviation from room temperature, driven by delayed heater watts::
+    inp  = K · u(t − theta)        the run loop applies the dead time theta
+    x1'  = (inp − x1) / tau1
+    x2'  = (x1 − x2) / tau2        second-order model only
+    T_probe = T_room + last x
 
-    inp = K · u_heater_W(t − theta)        # delay applied by the run loop
-    x1' = (inp − x1) / tau1
-    x2' = (x1 − x2) / tau2                 # SOPDT only
-    T_probe = T_room + x_last
+The states are degrees above room, not real temperatures of a part, so T_probe is the only
+output. As transfer functions from heater watts to the probe's rise above room:
 
-The states mean "degrees above room contributed by this stage". They are not physical
-temperatures, so these models report only ``T_probe``.
-
-In transfer-function form, from heater watts to probe rise above room:
-
-* FOPDT: ``G(s) = K e^(−θs) / (τ₁s + 1)``
-* SOPDT: ``G(s) = K e^(−θs) / ((τ₁s + 1)(τ₂s + 1))``
+    FOPDT: G(s) = K e^(−θs) / (τ₁s + 1)
+    SOPDT: G(s) = K e^(−θs) / ((τ₁s + 1)(τ₂s + 1))
 
 See docs/models/model-implementation-guide.md section 3 and model-B-rough-constants.md.
 ```

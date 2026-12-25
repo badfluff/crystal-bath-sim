@@ -22,8 +22,7 @@ ControllerLibrary::ControllerLibrary(const std::string& path) {
     }
 }
 
-CompiledController::CompiledController(const ControllerLibrary& library,
-                                       const std::vector<double>& params)
+Controller::Controller(const ControllerLibrary& library, const std::vector<double>& params)
     : api_(library.api()) {
     if (static_cast<int>(params.size()) != api_.n_params) {
         throw std::invalid_argument(std::string(api_.name) + " takes " +
@@ -33,6 +32,6 @@ CompiledController::CompiledController(const ControllerLibrary& library,
     self_ = api_.create(params.data());
 }
 
-CompiledController::~CompiledController() { api_.destroy(self_); }
+Controller::~Controller() { api_.destroy(self_); }
 
 }  // namespace bathsim

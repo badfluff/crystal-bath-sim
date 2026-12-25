@@ -7,8 +7,6 @@ Teaching and test baseline: one heat capacity, one loss resistance, heater strai
 - **Family:** physics
 - **States:** `T_water`
 - **Outputs:** `T_probe`, `T_water`, `P_loss_W`
-- **Env inputs:** `T_room`
-- **Capabilities:** hold_power, linearize
 - **Default parameter set:** `theoretical_1node__default`
 
 | Parameter | Default | Unit | Min | Max | Description | Source |
@@ -19,15 +17,15 @@ Teaching and test baseline: one heat capacity, one loss resistance, heater strai
 ## Notes from the source
 
 ```text
-``theoretical_1node``: the simplest possible bath.
-
-All heat capacity sits in the water, heater power goes straight into it, and one thermal
-resistance connects it to the room. The probe reads the water exactly. It isn't realistic
-(no plate or probe lag), but it has a closed-form solution, so it is the reference model
-for the solver tests::
+The simplest possible bath. All heat capacity sits in the water, the heater warms it directly,
+and one thermal resistance connects it to the room. The probe reads the water exactly.
 
     C · dT/dt = u − (T − T_room) / R
-    T(t) = T_room + u·R + (T0 − T_room − u·R) · exp(−t / (R·C))      (constant u)
+
+It isn't realistic, but it has an exact solution, so it is the reference for the solver tests.
+With constant heater power u:
+
+    T(t) = T_room + u·R + (T0 − T_room − u·R) · exp(−t / (R·C))
 
 See docs/models/model-implementation-guide.md section 2.3.
 ```

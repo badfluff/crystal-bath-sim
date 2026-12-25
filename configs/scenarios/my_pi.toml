@@ -1,8 +1,8 @@
-# The same heating run as heat_to_50.toml, with your own controller from controllers/my_pi.py.
+# The same heating run as heat_to_50.toml, with your own controller from controllers/my_pi.cpp.
 
 [controller]
 name = "my_pi"
-file = "../../controllers/my_pi.py"   # relative to this file
+file = "../../controllers/my_pi.cpp"  # relative to this file
 
 [controller.params]
 Kp = 0.05

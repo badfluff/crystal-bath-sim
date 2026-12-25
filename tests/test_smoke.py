@@ -25,15 +25,12 @@ def test_subpackages_import():
 
     for name in [
         "core",
-        "models",
-        "solvers",
-        "actuators",
-        "sensors",
         "profiles",
         "controllers",
         "data",
         "sysid",
         "gui",
         "api",
+        "engine",
     ]:
         importlib.import_module(f"bathsim.{name}")

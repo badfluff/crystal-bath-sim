@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from helpers import own_controller
 
 from bathsim import api
 from bathsim.core.issues import ValidationError
@@ -104,20 +105,10 @@ def test_run_lasts_as_long_as_the_recipe_and_the_controller_sees_the_slope():
 
 
 def test_context_carries_the_slope():
-    class Spy(api.Controller):
-        Params = api.CONTROLLERS.get("constant_duty").Params
-
-        def reset(self, initial_duty=0.0):
-            self.rates = []
-
-        def update(self, ctx):
-            self.rates.append((ctx.t, ctx.setpoint_rate))
-            return 0.1
-
-    spy = Spy()
     ramp = Ramp(from_C=50, to_C=49, rate_C_per_h=6, start_s=100)
-    api.run_closed_loop("empirical_fopdt", spy, ramp, api.InitialConditions.rest(20), 200)
-    assert all(rate == (-6 if t >= 100 else 0) for t, rate in spy.rates)
+    start = api.InitialConditions.rest(20)
+    d = api.run_closed_loop("empirical_fopdt", own_controller("spy")(), ramp, start, 200).decisions
+    assert np.array_equal(d["seen_rate"], np.where(d["t"] >= 100, -6, 0))
 
 
 def test_segment_values_can_be_changed_by_path():
