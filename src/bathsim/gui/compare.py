@@ -100,3 +100,11 @@ def best(values: list[float]) -> set[int]:
     if len(known) < 2 or min(known) == max(known):
         return set()
     return {i for i, v in enumerate(values) if v == min(known)}
+
+
+def worst(values: list[float]) -> set[int]:
+    """The positions of the highest value, if the values differ at all."""
+    known = [v for v in values if not math.isnan(v)]
+    if len(known) < 2 or min(known) == max(known):
+        return set()
+    return {i for i, v in enumerate(values) if v == max(known)}

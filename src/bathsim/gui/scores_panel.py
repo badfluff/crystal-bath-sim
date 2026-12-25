@@ -26,6 +26,7 @@ class ScoresPanel(QWidget):
         self.themes = themes
         self.segment: int | None = None
         self.signal = "true"
+        self._on_screen = False
         self.table = make_table()
         self.table.verticalHeader().setDefaultSectionSize(22)
         self.note = QLabel()
@@ -50,8 +51,9 @@ class ScoresPanel(QWidget):
         for signal in (bench.run_changed, bench.pins_changed, themes.changed):
             signal.connect(self.refresh)
 
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
+    def set_on_screen(self, on: bool) -> None:
+        """Only a table that can be seen is kept up to date."""
+        self._on_screen = on
         self.refresh()
 
     def set_segment(self, i: int | None) -> None:
@@ -71,8 +73,8 @@ class ScoresPanel(QWidget):
         return [r for r in out if comparable(r[2].scores, out[0][2].scores)]
 
     def refresh(self) -> None:
-        if not self.isVisible():
-            return  # showEvent catches up
+        if not self._on_screen:
+            return
         runs, t = self.runs(), self.table
         t.clear()
         t.setRowCount(0)
