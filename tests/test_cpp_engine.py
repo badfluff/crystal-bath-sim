@@ -1,5 +1,7 @@
 """The C++ engine gives the same results as the Python one, and is chosen when it should be."""
 
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -202,3 +204,20 @@ def test_results_own_their_memory():
     for _ in range(20):
         run(t_end=600)
     np.testing.assert_array_equal(r["T_probe"], kept)
+
+
+def test_a_background_run_stops_quickly_and_leaves_python_free():
+    s = api.Session(SHORT.with_value("sim.t_end_s", 5e6).with_value("sim.record_dt_s", 600))
+    started = threading.Event()
+    s.on_change(lambda e: started.set() if e.kind == "progress" else None)
+    s.run_async()
+    assert started.wait(5) and s.running
+    longest, last = 0.0, time.perf_counter()
+    for _ in range(100):  # the window's thread, waking 1000 times a second
+        time.sleep(0.001)
+        now = time.perf_counter()
+        longest, last = max(longest, now - last), now
+    assert s.running  # it was busy all along
+    s.cancel()
+    assert s.wait(2)
+    assert longest < 0.25

@@ -1,6 +1,7 @@
 # Stage 3b implementation plan: the C++ engine
 
 *25 Dec 2026. **Status: approved by Tommy 25 Dec 2026,** with one change: Linux and WSL come first, and native Windows moves to a new Stage 3d (§6).*
+*All four milestones are done (PRs 21 to 24). The engines give identical results on every test scenario, and the 3-day recipe takes about 0.1 s on the cloud machine. The speed on your PC still has to be measured. How it works: [The C++ engine](../cpp-engine.md).*
 
 *Read with the [roadmap](crystal-bath-simulator-roadmap.md) (Stage 3b in §8), the [Stage 3 plan](stage-3-plan.md) (§6, what crosses into C++) and [architecture](../architecture.md).*
 
@@ -191,7 +192,7 @@ The wrapper is worth having. If the engines ever disagree, swapping one part at 
 
 A bug in a Python controller gives an error message. **A bug in a C++ controller, such as writing past the end of an array, can crash the whole program.** An endless loop can't be cancelled either.
 
-I'd accept this, because isolating controllers in a separate process would cost much of the speed. To reduce the risk, a `checked` build option adds the compiler's memory checks on Linux and WSL, and the docs suggest sketching new ideas in Python first. In 3c, the window should save the scenario before each run.
+I'd accept this, because isolating controllers in a separate process would cost much of the speed. To reduce the risk, a checked mode (`BATHSIM_CHECKED=1`) adds the compiler's checks for bad array indexes and similar mistakes, and the docs suggest sketching new ideas in Python first. In 3c, the window should save the scenario before each run.
 
 ---
 
@@ -246,7 +247,7 @@ One pull request each, as before **[S3b-D11]**. They are stacked, so each builds
 | M1 | `cpp/` package with almost nothing in it, the controller header, a test controller loaded at run time, CI | See it build in WSL |
 | M2 | Split `run_closed_loop`. C++ loop, models, solvers, sensor, heater. `sim.engine`. Comparison tests. Controllers still in Python | Run your existing scenarios about 10 times faster |
 | M3 | The three built-in controllers in C++, automatic compiling of `.cpp` files, `my_pi.cpp` | Write a C++ controller, and run 3 days in a fraction of a second |
-| M4 | Random-scenario tests, benchmark, the `checked` option, docs (`docs/cpp-engine.md`) | Read how it works |
+| M4 | Random-scenario tests, benchmark, the checked mode, docs (`docs/cpp-engine.md`) | Read how it works |
 
 **Not in Stage 3b:** native Windows (3d), any window (3c), several runs at once (5), your own models in C++ outside the engine folder, a C++ open-loop runner, changes to the firmware (8).
 

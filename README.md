@@ -6,15 +6,16 @@ measured by a DS18B20 probe. The simulator exists so control algorithms (bang-ba
 feedforward, ...) can be designed and tuned in seconds instead of hour-long real runs, with
 the goal of slow, smooth cooling ramps (0.5 to 1 °C/h) for growing single crystals.
 
-**Status:** Stage 3 is done, so the backend is ready for a front end. A scenario file describes a
+**Status:** Stage 3b is done, so the backend is fast and ready for a front end. A scenario file describes a
 whole multi-day recipe, each run is scored on how smoothly it cooled, and `Session` gives a front
-end undo and background runs. Next is a C++ engine that makes 3-day runs take under a second.
+end undo and background runs. An optional C++ engine runs a 3-day recipe in about 0.1 s. Next is
+a window for tuning controllers live.
 
 Docs: [scenarios and recipes](docs/scenarios.md), [metrics](docs/metrics.md),
-[Session](docs/session.md), [architecture](docs/architecture.md), [numerics](docs/numerics.md), the
+[Session](docs/session.md), [C++ engine](docs/cpp-engine.md), [architecture](docs/architecture.md), [numerics](docs/numerics.md), the
 [PWM period study](docs/heater-averaging.md) and the [model reference](docs/models/reference/README.md).
 
-Run a 3-day recipe (15 to 30 seconds), or write your own controller in
+Run a 3-day recipe (15 to 30 seconds in Python, well under a second in C++), or write your own controller in
 [Python](docs/scenarios.md) or [C++](docs/cpp-controllers.md):
 
 ```bash
@@ -44,7 +45,7 @@ tr["T_probe"], tr["T_plate"], tr["T_tote"]
 | Path | What |
 |---|---|
 | `src/bathsim/` | The library. `api.py` is the only module front ends may import. |
-| `cpp/` | The [C++ engine](cpp/README.md), an optional package. In progress (Stage 3b). |
+| `cpp/` | The [C++ engine](cpp/README.md), an optional package. |
 | `tests/` | pytest suite, including physics validation and golden replays of real logs. |
 | `scripts/` | Demo, benchmark, and model-reference generator. |
 | `controllers/` | Your own controllers; `my_pi.py` and `my_pi.cpp` are examples to copy. |

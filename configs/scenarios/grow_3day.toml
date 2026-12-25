@@ -1,5 +1,5 @@
 # A full crystal-growing run: 3 days of cooling, slower at first while the crystal is small.
-# Takes 15 to 30 seconds to simulate.
+# Takes 15 to 30 seconds in Python, and well under a second with the C++ engine.
 
 [controller]
 name = "firmware_pid"

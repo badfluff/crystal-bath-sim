@@ -1,6 +1,6 @@
 # Writing a controller in C++
 
-A C++ controller runs about ten times faster than a Python one on the C++ engine: 0.1 s for a 3-day run, against 1.3 s. The same file is written so that the ESP32 firmware can use it. You need Linux or WSL with `g++`, and the engine: `uv sync --extra cpp`.
+A C++ controller runs five to ten times faster than a Python one on the C++ engine: about 0.1 s for a 3-day run, against 0.6 to 1.3 s. The same file is written so that the ESP32 firmware can use it. You need Linux or WSL with `g++`, and the engine: `uv sync --extra cpp`.
 
 Sketch new ideas [in Python](scenarios.md) first. Move one to C++ when you want to tune it or put it on the board.
 
@@ -40,6 +40,20 @@ There is no build step. The file is compiled when a scenario first uses it and a
 - **Give every member a starting value,** either where it is declared or in `reset`. Python complains about a missing one, and C++ uses whatever was in memory.
 - **Keep it suitable for the board:** no files, no threads, no exceptions, and fixed-size arrays in place of `std::vector`. See `cpp/controllers/firmware_pid.cpp` for a ring buffer.
 - `1 / 2` is 0 in C++, because both are whole numbers. Write `1.0 / 2`.
+
+## When something is wrong
+
+Run with checks turned on. The program then stops at the first bad array index and prints the file and line:
+
+```bash
+BATHSIM_CHECKED=1 uv run bathsim run configs/scenarios/my_pi_cpp.toml
+```
+
+```
+bad.cpp:7:62: runtime error: index 3 out of bounds for type 'double [3]'
+```
+
+It finds bad indexes into fixed-size arrays and `std::vector`, whole numbers divided by zero, and similar mistakes. It doesn't find members without a starting value.
 
 ## How it works
 
