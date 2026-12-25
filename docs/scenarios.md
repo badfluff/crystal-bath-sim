@@ -20,6 +20,12 @@ To try a different value without editing the file, use `--set`:
 uv run --extra plot bathsim run configs/scenarios/heat_to_50.toml --set controller.params.Ki=0.00005
 ```
 
+To see every value you can set this way, with its range and meaning:
+
+```bash
+uv run bathsim settings configs/scenarios/heat_to_50.toml
+```
+
 ## Write your own controller
 
 1. Copy `controllers/my_pi.py` and give the class and its registered name a new name.
@@ -134,3 +140,17 @@ for Ki in (0.0003, 0.0001, 0.00003):
     r = api.simulate(scn.with_value("controller.params.Ki", Ki))
     print(Ki, r["T_probe"].max())
 ```
+
+Long runs can report progress and be stopped:
+
+```python
+import threading
+
+stop = threading.Event()          # call stop.set() from anywhere to cancel
+try:
+    r = api.simulate(scn, progress=lambda f: print(f"{100 * f:.0f} %"), cancel=stop.is_set)
+except api.SimulationCancelled:
+    print("stopped")
+```
+
+`api.describe(scn)` lists every adjustable value as a `Setting`: its path for `with_value`, the value in effect, unit, range, choices and a one-line description. A front end can build its sliders and menus from that list.

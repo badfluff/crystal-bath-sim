@@ -51,7 +51,7 @@ import math
 import os
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -339,16 +339,27 @@ def validate(scenario: Scenario) -> list[Issue]:
     return _resolve(scenario)[1]
 
 
-def simulate(scenario: Scenario) -> SimResult:
+def simulate(
+    scenario: Scenario,
+    *,
+    progress: Callable[[float], None] | None = None,
+    cancel: Callable[[], bool] | None = None,
+) -> SimResult:
     """Run a scenario. The same scenario always gives the same numbers.
+
+    Args:
+        scenario: What to run.
+        progress: Called now and then with the finished fraction, from 0 to 1.
+        cancel: Asked now and then whether to stop, for example ``threading.Event().is_set``.
 
     Raises:
         ValidationError: Listing every problem, if :func:`validate` finds errors.
+        SimulationCancelled: If ``cancel`` returned True.
     """
     kwargs, issues = _resolve(scenario)
     if errors(issues):
         raise ValidationError(errors(issues), "scenario")
-    result = run_closed_loop(**kwargs)
+    result = run_closed_loop(**kwargs, progress=progress, cancel=cancel)
     result.meta["model"] = scenario.model.name
     result.scenario = scenario
     return result
@@ -455,6 +466,14 @@ def _params(
     spec: ModelSpec | ControllerSpec, params_cls: type[ParamsBase], kind: str, issues: list[Issue]
 ) -> ParamsBase | None:
     """The parameter set (or the defaults) with the scenario's changes applied."""
+    base = _base_params(spec, params_cls, kind, issues)
+    return None if base is None else _apply(base, spec.params, f"{kind}.params", issues)
+
+
+def _base_params(
+    spec: ModelSpec | ControllerSpec, params_cls: type[ParamsBase], kind: str, issues: list[Issue]
+) -> ParamsBase | None:
+    """The parameter set (or the defaults), before the scenario's changes."""
     if spec.param_set:
         paths = {p.stem.split("__", 1)[1]: p for p in reversed(list_param_sets(spec.name))}
         if spec.param_set not in paths:
@@ -463,15 +482,13 @@ def _params(
             issues.append(Issue("error", f"{kind}.param_set", message))
             return None
         try:
-            base = load_param_set(paths[spec.param_set], params_cls).params
+            return load_param_set(paths[spec.param_set], params_cls).params
         except ValidationError as exc:
             issues.extend(prefixed(exc.issues, f"{kind}.param_set"))
             return None
-    elif kind == "model":
-        base = default_param_set(spec.name).params
-    else:
-        base = params_cls()
-    return _apply(base, spec.params, f"{kind}.params", issues)
+    if kind == "model":
+        return default_param_set(spec.name).params
+    return params_cls()
 
 
 def _apply(

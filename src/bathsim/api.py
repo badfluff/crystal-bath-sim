@@ -16,6 +16,7 @@ Example::
 from __future__ import annotations
 
 from pathlib import Path
+from typing import overload
 
 import bathsim.actuators  # noqa: F401  (registers built-in actuators)
 import bathsim.controllers  # noqa: F401  (registers built-in controllers)
@@ -25,7 +26,7 @@ import bathsim.sensors  # noqa: F401  (registers built-in sensors)
 import bathsim.solvers  # noqa: F401  (registers built-in solvers)
 from bathsim.controllers.loader import load_controller_file
 from bathsim.controllers.replay import ControllerReplay, replay_controller
-from bathsim.core.closedloop import SimResult, run_closed_loop
+from bathsim.core.closedloop import SimResult, SimulationCancelled, run_closed_loop
 from bathsim.core.controller import ControlContext, Controller
 from bathsim.core.issues import Issue, ValidationError
 from bathsim.core.metrics import (
@@ -60,6 +61,7 @@ from bathsim.core.registry import (
 )
 from bathsim.core.scenario import Scenario, load_scenario, save_scenario, simulate, validate
 from bathsim.core.setpoint import Phase
+from bathsim.core.settings import Setting, describe_scenario
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.data.logs import MeasuredRun, load_log
 
@@ -104,9 +106,16 @@ def list_param_sets(model: str) -> list[Path]:
     return _list_param_set_paths(model)
 
 
-def describe(params: ParamsBase) -> list[ParamInfo]:
-    """Every adjustable value of a Params object, with unit, range, docs and source."""
-    return params.describe()
+@overload
+def describe(what: ParamsBase) -> list[ParamInfo]: ...
+@overload
+def describe(what: Scenario) -> list[Setting]: ...
+def describe(what):
+    """Every adjustable value of a scenario or a Params object, with unit, range and docs.
+
+    For a scenario, each :class:`Setting` has the path that ``with_value`` takes.
+    """
+    return describe_scenario(what) if isinstance(what, Scenario) else what.describe()
 
 
 def model_capabilities(model: str) -> frozenset[str]:
@@ -131,7 +140,9 @@ __all__ = [
     "Phase",
     "PiecewiseConstant",
     "Scenario",
+    "Setting",
     "SimResult",
+    "SimulationCancelled",
     "Trajectory",
     "ValidationError",
     "compare",

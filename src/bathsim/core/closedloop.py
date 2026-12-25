@@ -22,6 +22,7 @@ import csv
 import math
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -44,7 +45,16 @@ from bathsim.core.solver import Solver, Stepper
 #: Times closer than this (seconds) count as the same instant.
 _TOL = 1e-9
 
+#: How many events pass between checks of ``cancel`` and ``progress``.
+_CHECK_EVERY = 200
+#: Shortest time between two ``progress`` calls, in seconds of real time.
+_PROGRESS_S = 0.05
+
 DecideOn = Literal["period", "reading"]
+
+
+class SimulationCancelled(Exception):
+    """The run was stopped because its ``cancel`` function returned True."""
 
 
 @dataclass
@@ -156,6 +166,8 @@ def run_closed_loop(
     decide_on: DecideOn = "period",
     record_dt: float = 1.0,
     seed: int = 0,
+    progress: Callable[[float], None] | None = None,
+    cancel: Callable[[], bool] | None = None,
 ) -> SimResult:
     """Simulate a controller driving the bath for ``t_end`` seconds.
 
@@ -175,6 +187,9 @@ def run_closed_loop(
             and 2026 logs did.
         record_dt: Recording interval in seconds (``t_end`` is always recorded too).
         seed: Seed for the sensor's noise.
+        progress: Called now and then with the finished fraction, from 0 to 1.
+        cancel: Asked now and then whether to stop. If it returns True, the run raises
+            :class:`SimulationCancelled`.
     """
     if t_end <= 0 or record_dt <= 0:
         raise ValueError("t_end and record_dt must be positive")
@@ -258,7 +273,16 @@ def run_closed_loop(
     wall0 = time.perf_counter()
     k_sample = k_decide = k_rec = 0
     t_decide = origin
+    n_events = 0
+    progress_due = wall0
     while k_rec < len(rec_times):
+        if n_events % _CHECK_EVERY == 0:
+            if cancel is not None and cancel():
+                raise SimulationCancelled(f"cancelled at t = {plant.t:g} s of {t_end:g} s")
+            if progress is not None and time.perf_counter() >= progress_due:
+                progress(plant.t / t_end)
+                progress_due = time.perf_counter() + _PROGRESS_S
+        n_events += 1
         t_sample = sen.sample_time(k_sample)
         t_ready = converting[0].t_ready if converting else math.inf
         t_rec = rec_times[k_rec]
@@ -289,6 +313,8 @@ def run_closed_loop(
             rec_u_applied[k_rec] = plant.delay.value_at(now)
             rec_T_room[k_rec] = plant.env_now().T_room
             k_rec += 1
+    if progress is not None:
+        progress(1.0)
     wall = time.perf_counter() - wall0
 
     t_out = np.array(rec_times)
@@ -342,4 +368,4 @@ def _held(t: np.ndarray, times: np.ndarray, values: np.ndarray, before: float = 
     return np.concatenate([[before], values])[idx + 1]
 
 
-__all__ = ["DecideOn", "SimResult", "run_closed_loop"]
+__all__ = ["DecideOn", "SimResult", "SimulationCancelled", "run_closed_loop"]
