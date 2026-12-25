@@ -1,8 +1,8 @@
 # Stage 2 implementation plan: the closed loop
 
-*Draft 2, 24 Dec 2026. **Status: approved by Tommy 24 Dec 2026, being implemented.***
+*Draft 2, 24 Dec 2026. **Status: approved by Tommy 24 Dec 2026, implemented.***
 *Draft 2 records Tommy's decision that the controller picks **one duty per PWM period** (S2-D1), which also settles how the actuator works (S2-D4).*
-*Progress: M1 to M3 (PRs 9 to 11) merged. M4 done; the run command is `bathsim run` instead of `scripts/run.py`.*
+*All five milestones are done (M1 to M4 are PRs 9 to 12). Two things differ from this plan: the run command is `bathsim run` instead of `scripts/run.py`, and averaging is safe up to a 5 s period, not 20 s (§3.4).*
 
 *Read with the [roadmap](crystal-bath-simulator-roadmap.md) (§4 to §6, §8), [architecture](../architecture.md) and the [Stage 1 plan](stage-1-plan.md).*
 
@@ -87,7 +87,7 @@ At each period start, in this order:
 | Peak temperature | 55.34 °C | 55.35 °C | 55.34 °C | 55.31 °C | 55.66 °C |
 | Probe ripple within a period, at 13% duty | 0.00001 °C | 0.0003 °C | 0.001 °C | 0.011 °C | 0.044 °C |
 
-This is one model and one set of gains. The M5 study will test the period properly.
+This is one model and one set of gains. The full study is in [heater-averaging.md](../heater-averaging.md).
 
 **Sensor timing.** A DS18B20 conversion takes 0.75 s, and the logs show a reading about every **0.82 s**. Each reading describes the probe when its conversion started. The fitted models' 10 s delay already contains that 0.75 s, so it is counted twice. That is minor next to 10 s, and a parameter turns it off. At power-up, the first period starts when the first reading is ready.
 
@@ -151,6 +151,8 @@ Largest gap in probe temperature between the two, in a 2-hour prototype run with
 | Gap | 0.005 °C | 0.020 °C | 0.032 °C | 0.12 °C | 0.16 °C |
 
 Up to 20 s the gap stays below one sensor step (0.0625 °C), so averaging is safe there. For longer periods, use `slow_pwm`.
+
+> **Corrected in M5.** A 1 °C step is too easy a test. Over a full heat-up the gap reaches 0.58 °C at 20 s, so the limit is now 5 s. See [heater-averaging.md](../heater-averaging.md).
 
 ### 3.5 Setpoints
 

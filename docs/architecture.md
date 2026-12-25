@@ -1,6 +1,6 @@
 # Architecture (as built)
 
-*Living document. Updated at the end of each stage. Stage 1 (open-loop core) is done. Stage 2 (closed loop) is in progress: the loop runs from scenario files ([how to use them](scenarios.md)), and the validation study comes next.*
+*Living document. Updated at the end of each stage. Stage 1 (open-loop core) and Stage 2 (closed loop) are done. Runs are described by [scenario files](scenarios.md).*
 
 ## Blocks
 
@@ -89,6 +89,8 @@ r.decisions["duty"]                                   # one entry per decision
 [(0.0, 180.0), (0.5, 0.0)]
 ```
 
+The averaged heater is accurate up to a PWM period of about 5 s. Use `slow_pwm` for longer periods and for final checks ([study](heater-averaging.md)).
+
 **Controller**: `update(ctx) -> duty`, called once at the start of each PWM period. `reset(initial_duty)` starts a new run, and `telemetry()` exposes internals such as the P, I and D terms. Controllers are the only blocks that remember things between calls, apart from a sensor's random noise.
 
 `ctx` is a `ControlContext`: `t`, `dt`, `setpoint`, `measured`, `readings`, `setpoint_at(t)` and `signals`. Everything in it must also be available on the ESP32, so true water and plate temperatures are never included.
@@ -105,7 +107,7 @@ out = api.replay_controller(FirmwarePID(ps.params), run)   # compare out.duty wi
 
 ## Rules that keep blocks independent
 
-1. Models see heater **watts**, never duty. Duty, PWM and rated power belong to the actuator (Stage 2).
+1. Models see heater **watts**, never duty. Duty, PWM and rated power belong to the actuator.
 2. Models never implement delays, quantization, noise or sample timing.
 3. Solvers never see a discontinuity: the runner splits time at every input, delayed-input, env and record change, and looks values up at segment midpoints.
 4. `bathsim.core` never imports matplotlib or Qt. Plotting lives in `bathsim/plotting.py`.

@@ -335,6 +335,7 @@ Repo (private, on GitHub), `pyproject.toml`, uv, pytest, ruff, the package layou
 > | Controller parameters (§4.2) | `Param(...)` class attributes | A `Params` dataclass, the same as models | One system for ranges, files and sliders |
 > | Actuators (§4.4) | `averaged`, `slow_pwm`, `direct_onoff` | `averaged`, `slow_pwm` | An on/off controller returns a duty of 0 or 1, so it needs no actuator of its own |
 > | Run command | `scripts/run.py scenario.toml` | `bathsim run scenario.toml` | The package already had a `bathsim` command |
+> | When averaging is safe (§6) | "Fine" at 2 s, with ripple starting to show at 20 s and above | Up to a 5 s period. Use `slow_pwm` above that and for final checks | Measured in [heater-averaging.md](../heater-averaging.md): over a full heat-up the gap passes one sensor step at 10 s |
 > | Hot reload of controller files (§4.3) | Stage not specified | Files load in Stage 2, reload on save in Stage 7 | Only the GUI needs it |
 
 ### Stage 3: Profiles, metrics, results
@@ -431,6 +432,6 @@ Built only on `bathsim.api` + `Session`:
 - **[D-1.1], [D-3.1], [D-3.2], [D-7.2]** can wait until their stages.
 
 ## 10. Next steps
-1. Stage 0 and Stage 1 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6).
-2. Next build step: Stage 2 ([stage-2-plan.md](stage-2-plan.md), approved 24 Dec 2026).
+1. Stages 0 to 2 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6; [stage-2-plan.md](stage-2-plan.md), PRs 9–13).
+2. Next build step: Stage 3, profiles and metrics.
 3. In parallel on the hardware: Tests 0–2 from `docs/experiments/test-plan.md`, including weighing the beaker and measuring heater watts. Add a tote-air sensor if possible.
