@@ -41,6 +41,9 @@ struct Reading {
 };
 
 // The readings since the previous decision, oldest first. Works in a range-based for loop.
+//
+// This only points at the readings; the caller stores them (like std::span in C++20). They are
+// valid until update() returns, so copy any values you want to keep.
 class Readings {
 public:
     Readings() = default;

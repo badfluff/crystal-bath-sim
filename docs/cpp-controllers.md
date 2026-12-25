@@ -39,6 +39,7 @@ There is no build step. The file is compiled when a scenario first uses it and a
 - **An endless loop can't be cancelled.**
 - **Give every member a starting value,** either where it is declared or in `reset`. Python complains about a missing one, and C++ uses whatever was in memory.
 - **Keep it suitable for the board:** no files, no threads, no exceptions, and fixed-size arrays in place of `std::vector`. See `cpp/controllers/firmware_pid.cpp` for a ring buffer.
+- **`ctx` and `ctx.readings` are only valid during `update()`.** Copy the values you want to keep, never a pointer to them.
 - `1 / 2` is 0 in C++, because both are whole numbers. Write `1.0 / 2`.
 
 ## When something is wrong

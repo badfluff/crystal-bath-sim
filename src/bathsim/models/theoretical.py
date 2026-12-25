@@ -177,12 +177,21 @@ def _water_losses(p: _CommonPhysicsParams, T_w: float, T_amb: float, R_w_amb: fl
     return (T_w - T_amb) / R_w_amb + _q_rad(p, T_w, T_amb) + _q_evap(p, T_w, T_amb)
 
 
-def _bracket(f, start: float = 500.0, limit: float = 1e5) -> tuple[float, float]:
-    """Symmetric bracket [-w, w] where ``f`` changes sign (residuals here are increasing)."""
+#: Coldest surroundings (°C) the steady-state search may try. The formula in :func:`p_sat_kPa`
+#: breaks down at -243 °C.
+_COLDEST_C = -200.0
+
+
+def _bracket(f, lowest: float, start: float = 500.0, limit: float = 1e5) -> tuple[float, float]:
+    """Bracket [-w, w] where ``f`` changes sign (residuals here are increasing).
+
+    The lower end never goes below ``lowest``.
+    """
     w = start
     while w <= limit:
-        if f(-w) < 0 < f(w):
-            return -w, w
+        low = max(-w, lowest)
+        if f(low) < 0 < f(w):
+            return low, w
         w *= 2
     raise ValueError("hold_power: no steady state found within ±1e5 W")
 
@@ -258,7 +267,9 @@ class Theoretical4Node(_PhysicsBase):
             Tp, Tt = plate_of(u)
             return u - (Tp - T_w) / p.R_plate_water_K_per_W - (Tp - Tt) / p.R_plate_tote_K_per_W
 
-        u = brentq(residual, *_bracket(residual), xtol=1e-12, maxiter=200)
+        # The heater power at which plate_of() would put the tote at _COLDEST_C.
+        lowest = (_COLDEST_C - T_room) / p.R_tote_room_K_per_W - p_stir
+        u = brentq(residual, *_bracket(residual, lowest), xtol=1e-12, maxiter=200)
         Tp, Tt = plate_of(u)
         return u, Tp, Tt
 
