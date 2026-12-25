@@ -1,0 +1,479 @@
+"""A :class:`Scenario` describes one closed-loop run completely, and saves as TOML.
+
+    scn = load_scenario("configs/scenarios/heat_to_50.toml")
+    result = simulate(scn.with_value("controller.params.Kp", 0.04))
+
+File layout (only ``controller``, ``setpoint`` and ``sim.t_end_s`` have no defaults)::
+
+    [model]
+    name = "empirical_sopdt"
+    param_set = "session5_2026-12-21"   # optional; default: the model's default set
+    [model.params]                      # optional changes on top of the set
+    theta_s = 12
+
+    [controller]
+    name = "firmware_pid"
+    param_set = ""                      # optional
+    file = ""                           # your own .py file, relative to this TOML file
+    [controller.params]
+    Kp = 0.05
+
+    [setpoint]                          # kind, then that profile's own numbers
+    kind = "ramp"
+    from_C = 50
+    to_C = 46
+    rate_C_per_h = 0.5
+
+    [actuator]                          # name, then its numbers (same for sensor and solver)
+    name = "averaged"
+    period_s = 2.0
+
+    [initial]
+    mode = "steady"
+    T_room = 20.6
+    T_probe = 50
+
+    [sim]
+    t_end_s = 36000
+
+Scenarios are never changed in place. :meth:`Scenario.with_value` returns a changed copy.
+"""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import math
+import os
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import tomli_w
+
+from bathsim.core.closedloop import SimResult, run_closed_loop
+from bathsim.core.issues import Issue, ValidationError, errors
+from bathsim.core.model import InitialConditions, resolve_initial
+from bathsim.core.params import ParamsBase
+from bathsim.core.paramsets import default_param_set, list_param_sets, load_param_set
+from bathsim.core.registry import (
+    ACTUATORS,
+    CONTROLLERS,
+    MODELS,
+    SENSORS,
+    SETPOINTS,
+    SOLVERS,
+    Registry,
+    UnknownNameError,
+)
+
+#: Sections made of a name and the block's own numbers: section -> (key for the name, default).
+_BLOCKS = {
+    "setpoint": ("kind", None),
+    "sensor": ("name", "ds18b20"),
+    "actuator": ("name", "averaged"),
+    "solver": ("name", "rk4"),
+}
+_REGISTRIES: dict[str, Registry] = {
+    "setpoint": SETPOINTS,
+    "sensor": SENSORS,
+    "actuator": ACTUATORS,
+    "solver": SOLVERS,
+}
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """Which model, which parameter set, and any changes on top of it."""
+
+    name: str = "empirical_sopdt"
+    param_set: str = ""
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ControllerSpec:
+    """Which controller, optionally from your own file, with its parameters."""
+
+    name: str
+    param_set: str = ""
+    file: str = ""
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class BlockSpec:
+    """A setpoint, sensor, actuator or solver: its name and any changed parameters."""
+
+    name: str
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class InitialSpec:
+    """Initial conditions; see :class:`~bathsim.core.model.InitialConditions`."""
+
+    mode: str = "rest"
+    T_room: float = 20.0
+    T_probe: float | None = None
+    states: dict[str, float] | None = None
+    u_before_start_W: float | None = None
+
+
+@dataclass(frozen=True)
+class SimSpec:
+    """Run length, recording, decision timing and random seed."""
+
+    t_end_s: float
+    record_dt_s: float = 1.0
+    decide_on: str = "period"
+    seed: int = 0
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """Everything needed to repeat one closed-loop run."""
+
+    controller: ControllerSpec
+    setpoint: BlockSpec
+    sim: SimSpec
+    model: ModelSpec = field(default_factory=ModelSpec)
+    sensor: BlockSpec = field(default_factory=lambda: BlockSpec("ds18b20"))
+    actuator: BlockSpec = field(default_factory=lambda: BlockSpec("averaged"))
+    solver: BlockSpec = field(default_factory=lambda: BlockSpec("rk4"))
+    initial: InitialSpec = field(default_factory=InitialSpec)
+    #: Folder that ``controller.file`` is relative to. Set by :func:`load_scenario`.
+    base_dir: Path | None = field(default=None, compare=False)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Nested plain dict with the same layout as the TOML file."""
+        out: dict[str, Any] = {}
+        for section in ("model", "controller", *_BLOCKS, "initial", "sim"):
+            spec = getattr(self, section)
+            if section in _BLOCKS:
+                out[section] = {_BLOCKS[section][0]: spec.name, **spec.params}
+            else:
+                out[section] = {
+                    f.name: v
+                    for f in dataclasses.fields(spec)
+                    if (v := getattr(spec, f.name)) not in (None, "", {})
+                }
+        return copy.deepcopy(out)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any], base_dir: Path | None = None) -> Scenario:
+        """Build from the layout of :meth:`to_dict`. Checks the layout, not the values."""
+        data = copy.deepcopy(dict(data))
+        issues: list[Issue] = []
+        specs: dict[str, Any] = {}
+        plain = {
+            "model": ModelSpec,
+            "controller": ControllerSpec,
+            "initial": InitialSpec,
+            "sim": SimSpec,
+        }
+        for section in data:
+            if section not in plain and section not in _BLOCKS:
+                issues.append(Issue("error", section, "unknown section"))
+            elif not isinstance(data[section], Mapping):
+                issues.append(Issue("error", section, f"must be a table, like [{section}]"))
+        if issues:
+            raise ValidationError(issues, "scenario")
+        for section, (key, default) in _BLOCKS.items():
+            table = dict(data.get(section, {}))
+            name = table.pop(key, default)
+            if name is None:
+                issues.append(Issue("error", f"{section}.{key}", "required"))
+            else:
+                specs[section] = BlockSpec(name, table)
+        for section, spec_cls in plain.items():
+            table = data.get(section, {})
+            fields = {f.name: f for f in dataclasses.fields(spec_cls)}
+            for k in table:
+                if k not in fields:
+                    hint = (
+                        f"; put parameters under [{section}.params]" if "params" in fields else ""
+                    )
+                    issues.append(Issue("error", f"{section}.{k}", f"unknown setting{hint}"))
+            for k in ("params", "states"):
+                if table.get(k) is not None and not isinstance(table[k], Mapping):
+                    issues.append(Issue("error", f"{section}.{k}", "must be a table"))
+            for k, f in fields.items():
+                no_default = (
+                    f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
+                )
+                if no_default and k not in table:
+                    issues.append(Issue("error", f"{section}.{k}", "required"))
+            if not issues:
+                specs[section] = spec_cls(**table)
+        if issues:
+            raise ValidationError(issues, "scenario")
+        return cls(**specs, base_dir=base_dir)
+
+    def with_value(self, path: str, value: Any) -> Scenario:
+        """A copy with one value changed.
+
+        ``path`` is dotted, following the TOML layout: ``"controller.params.Kp"``,
+        ``"actuator.period_s"``, ``"setpoint.rate_C_per_h"``, ``"sim.t_end_s"``. ``None`` removes
+        a value, so that its default applies again.
+        """
+        data = self.to_dict()
+        *parents, last = path.split(".")
+        table = data
+        for i, key in enumerate(parents):
+            table = table.setdefault(key, {})
+            if not isinstance(table, dict):
+                raise ValidationError(
+                    [Issue("error", path, f"{'.'.join(parents[: i + 1])} is not a table")],
+                    "scenario",
+                )
+        if not parents or not last:
+            raise ValidationError([Issue("error", path, "expected section.setting")], "scenario")
+        if value is None:
+            table.pop(last, None)
+        else:
+            table[last] = value
+        return Scenario.from_dict(data, self.base_dir)
+
+    def controller_path(self) -> Path | None:
+        """Full path of ``controller.file``, or None if it isn't set."""
+        if not self.controller.file:
+            return None
+        return (self.base_dir or Path.cwd()) / self.controller.file
+
+
+# ------------------------------------------------------------------------------------------
+# Files
+# ------------------------------------------------------------------------------------------
+
+
+def load_scenario(path: str | Path) -> Scenario:
+    """Read a scenario TOML file. Use :func:`validate` to check its values."""
+    path = Path(path)
+    with path.open("rb") as fh:
+        try:
+            data = tomllib.load(fh)
+        except tomllib.TOMLDecodeError as exc:
+            raise ValidationError(
+                [Issue("error", "", f"not valid TOML: {exc}")], str(path)
+            ) from None
+    try:
+        return Scenario.from_dict(data, path.resolve().parent)
+    except ValidationError as exc:
+        raise ValidationError(exc.issues, str(path)) from None
+
+
+def save_scenario(scenario: Scenario, path: str | Path) -> Path:
+    """Write a scenario as TOML. ``controller.file`` is adjusted to stay valid from there."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = scenario.to_dict()
+    source = scenario.controller_path()
+    if source is not None and not Path(scenario.controller.file).is_absolute():
+        try:
+            relative = os.path.relpath(source.resolve(), path.resolve().parent)
+            data["controller"]["file"] = Path(relative).as_posix()
+        except ValueError:  # another drive on Windows
+            data["controller"]["file"] = str(source.resolve())
+    with path.open("wb") as fh:
+        tomli_w.dump(data, fh)
+    return path
+
+
+# ------------------------------------------------------------------------------------------
+# Validation and running
+# ------------------------------------------------------------------------------------------
+
+
+def validate(scenario: Scenario) -> list[Issue]:
+    """Every problem in the scenario, found without running it. Empty means it's good to go."""
+    return _resolve(scenario)[1]
+
+
+def simulate(scenario: Scenario) -> SimResult:
+    """Run a scenario. The same scenario always gives the same numbers.
+
+    Raises:
+        ValidationError: Listing every problem, if :func:`validate` finds errors.
+    """
+    kwargs, issues = _resolve(scenario)
+    if errors(issues):
+        raise ValidationError(errors(issues), "scenario")
+    result = run_closed_loop(**kwargs)
+    result.meta["model"] = scenario.model.name
+    result.scenario = scenario
+    return result
+
+
+def _resolve(scn: Scenario) -> tuple[dict[str, Any], list[Issue]]:
+    """Arguments for ``run_closed_loop``, plus every issue found while building them."""
+    _load_builtins()
+    issues: list[Issue] = []
+    kwargs: dict[str, Any] = {}
+
+    model_cls = _lookup(MODELS, scn.model.name, "model.name", issues)
+    if model_cls is not None:
+        kwargs["model"] = model_cls()
+        kwargs["params"] = _params(scn.model, model_cls.Params, "model", issues)
+
+    controller_cls = _controller_class(scn, issues)
+    if controller_cls is not None:
+        p = _params(scn.controller, controller_cls.Params, "controller", issues)
+        kwargs["controller"] = controller_cls(p) if p is not None else None
+
+    for section, registry in _REGISTRIES.items():
+        spec: BlockSpec = getattr(scn, section)
+        cls = _lookup(registry, spec.name, f"{section}.{_BLOCKS[section][0]}", issues)
+        if cls is None:
+            continue
+        params_cls = cls.Options if section == "solver" else cls.Params
+        p = _apply(params_cls(), spec.params, section, issues)
+        kwargs[section] = cls(p) if p is not None else None
+
+    _check_sim(scn.sim, kwargs.get("sensor"), issues)
+    kwargs.update(
+        t_end=scn.sim.t_end_s,
+        record_dt=scn.sim.record_dt_s,
+        decide_on=scn.sim.decide_on,
+        seed=scn.sim.seed,
+    )
+    init = _initial(scn.initial, issues)
+    kwargs["init"] = init
+    if init is not None and kwargs.get("params") is not None:
+        try:
+            resolve_initial(kwargs["model"], kwargs["params"], init)
+        except ValueError as exc:
+            issues.append(Issue("error", "initial", str(exc)))
+    return kwargs, issues
+
+
+def _load_builtins() -> None:
+    import bathsim.actuators  # noqa: F401
+    import bathsim.controllers  # noqa: F401
+    import bathsim.models  # noqa: F401
+    import bathsim.profiles  # noqa: F401
+    import bathsim.sensors  # noqa: F401
+    import bathsim.solvers  # noqa: F401
+
+
+def _lookup(registry: Registry, name: Any, path: str, issues: list[Issue]):
+    try:
+        return registry.get(name)
+    except (UnknownNameError, TypeError) as exc:
+        issues.append(Issue("error", path, str(exc)))
+        return None
+
+
+def _controller_class(scn: Scenario, issues: list[Issue]):
+    from bathsim.controllers.loader import ControllerFileError, load_controller_file
+
+    path = scn.controller_path()
+    if path is None:
+        return _lookup(CONTROLLERS, scn.controller.name, "controller.name", issues)
+    try:
+        found = load_controller_file(path)
+    except ControllerFileError as exc:
+        issues.append(Issue("error", "controller.file", str(exc)))
+        return None
+    if scn.controller.name not in found:
+        have = ", ".join(sorted(found))
+        issues.append(
+            Issue("error", "controller.name", f"{path.name} has no such controller. It has: {have}")
+        )
+        return None
+    return found[scn.controller.name]
+
+
+def _params(
+    spec: ModelSpec | ControllerSpec, params_cls: type[ParamsBase], kind: str, issues: list[Issue]
+) -> ParamsBase | None:
+    """The parameter set (or the defaults) with the scenario's changes applied."""
+    if spec.param_set:
+        paths = {p.stem.split("__", 1)[1]: p for p in reversed(list_param_sets(spec.name))}
+        if spec.param_set not in paths:
+            have = ", ".join(sorted(paths)) or "(none)"
+            message = f"no set {spec.param_set!r} for {spec.name}. Available: {have}"
+            issues.append(Issue("error", f"{kind}.param_set", message))
+            return None
+        try:
+            base = load_param_set(paths[spec.param_set], params_cls).params
+        except ValidationError as exc:
+            issues.extend(_prefixed(exc.issues, f"{kind}.param_set"))
+            return None
+    elif kind == "model":
+        base = default_param_set(spec.name).params
+    else:
+        base = params_cls()
+    return _apply(base, spec.params, f"{kind}.params", issues)
+
+
+def _apply(
+    base: ParamsBase, changes: Mapping[str, Any], path: str, issues: list[Issue]
+) -> ParamsBase | None:
+    """``base`` with ``changes``, or None after recording every problem with them."""
+    found: list[Issue] = []
+    good = base
+    for name, value in changes.items():
+        try:
+            good = good.replace(validate=False, **{name: value})
+        except ValidationError as exc:
+            found.extend(exc.issues)
+    found.extend(good.validate())
+    issues.extend(_prefixed(found, path))
+    return None if errors(found) else good
+
+
+def _prefixed(issues: list[Issue], path: str) -> list[Issue]:
+    return [dataclasses.replace(i, path=f"{path}.{i.path}" if i.path else path) for i in issues]
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _check_sim(sim: SimSpec, sensor: Any, issues: list[Issue]) -> None:
+    for name in ("t_end_s", "record_dt_s"):
+        value = getattr(sim, name)
+        if not _is_number(value) or value <= 0:
+            issues.append(Issue("error", f"sim.{name}", f"must be a number > 0, got {value!r}"))
+        elif name == "t_end_s" and sensor is not None and value <= sensor.ready_time(0):
+            message = f"must be later than the first reading, at {sensor.ready_time(0):g} s"
+            issues.append(Issue("error", "sim.t_end_s", message))
+    if sim.decide_on not in ("period", "reading"):
+        message = f"must be 'period' or 'reading', got {sim.decide_on!r}"
+        issues.append(Issue("error", "sim.decide_on", message))
+    if isinstance(sim.seed, bool) or not isinstance(sim.seed, int) or sim.seed < 0:
+        issues.append(Issue("error", "sim.seed", f"must be a whole number >= 0, got {sim.seed!r}"))
+
+
+def _initial(spec: InitialSpec, issues: list[Issue]) -> InitialConditions | None:
+    numbers = {"T_room": spec.T_room, "T_probe": spec.T_probe}
+    numbers["u_before_start_W"] = spec.u_before_start_W
+    numbers.update({f"states.{k}": v for k, v in (spec.states or {}).items()})
+    bad = [k for k, v in numbers.items() if v is not None and not _is_number(v)]
+    issues.extend(Issue("error", f"initial.{k}", "must be a number") for k in bad)
+    if bad:
+        return None
+    try:
+        return InitialConditions(
+            **{f.name: getattr(spec, f.name) for f in dataclasses.fields(spec)}
+        )
+    except ValueError as exc:
+        issues.append(Issue("error", "initial", str(exc)))
+        return None
+
+
+__all__ = [
+    "BlockSpec",
+    "ControllerSpec",
+    "InitialSpec",
+    "ModelSpec",
+    "Scenario",
+    "SimSpec",
+    "load_scenario",
+    "save_scenario",
+    "simulate",
+    "validate",
+]

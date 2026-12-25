@@ -6,9 +6,19 @@ measured by a DS18B20 probe. The simulator exists so control algorithms (bang-ba
 feedforward, ...) can be designed and tuned in seconds instead of hour-long real runs, with
 the goal of slow, smooth cooling ramps (0.5 to 1 °C/h) for growing single crystals.
 
-**Status:** Stage 1 done: swappable models and solvers, open-loop simulation, validated
-against exact solutions and real logs. See [architecture](docs/architecture.md),
+**Status:** Stage 2 in progress: controllers now drive the simulated bath in closed loop. The
+models and solvers underneath are validated against exact solutions and real logs. See [architecture](docs/architecture.md),
 [numerics](docs/numerics.md) and the [model reference](docs/models/reference/README.md).
+
+Run a scenario, or [write your own controller](docs/scenarios.md):
+
+```bash
+uv run --extra plot bathsim run configs/scenarios/heat_to_50.toml
+```
+
+![Bang-bang and the firmware PID](docs/figures/stage2_step.png)
+
+Or drive a model directly from Python with a known heater power:
 
 ```python
 from bathsim import api
@@ -31,7 +41,8 @@ tr["T_probe"], tr["T_plate"], tr["T_tote"]
 | `src/bathsim/` | The library. `api.py` is the only module front ends may import. |
 | `tests/` | pytest suite, including physics validation and golden replays of real logs. |
 | `scripts/` | Demo, benchmark, and model-reference generator. |
-| `configs/` | Scenarios and model parameter sets (`configs/models/<model>__<set>.toml`). |
+| `controllers/` | Your own controllers; `my_pi.py` is an example to copy. |
+| `configs/` | Scenarios (`configs/scenarios/`) and model parameter sets (`configs/models/<model>__<set>.toml`). |
 | `data/logs/` | Raw CSV logs from the real hardware. |
 | `docs/plan/` | Roadmap ([draft 2](docs/plan/crystal-bath-simulator-roadmap.md)) and stage plans. |
 | `docs/models/` | Model specs: theoretical, data-driven, implementation guide, tote-air study. |

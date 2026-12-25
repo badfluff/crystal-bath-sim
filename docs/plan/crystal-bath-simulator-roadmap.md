@@ -334,6 +334,7 @@ Repo (private, on GitHub), `pyproject.toml`, uv, pytest, ruff, the package layou
 > | `Session` (S2-D6, §5.2) | Stage not specified | Built in Stage 7 | Only the GUI needs it |
 > | Controller parameters (§4.2) | `Param(...)` class attributes | A `Params` dataclass, the same as models | One system for ranges, files and sliders |
 > | Actuators (§4.4) | `averaged`, `slow_pwm`, `direct_onoff` | `averaged`, `slow_pwm` | An on/off controller returns a duty of 0 or 1, so it needs no actuator of its own |
+> | Run command | `scripts/run.py scenario.toml` | `bathsim run scenario.toml` | The package already had a `bathsim` command |
 > | Hot reload of controller files (§4.3) | Stage not specified | Files load in Stage 2, reload on save in Stage 7 | Only the GUI needs it |
 
 ### Stage 3: Profiles, metrics, results

@@ -23,6 +23,7 @@ import bathsim.models  # noqa: F401  (registers built-in models)
 import bathsim.profiles  # noqa: F401  (registers built-in setpoints)
 import bathsim.sensors  # noqa: F401  (registers built-in sensors)
 import bathsim.solvers  # noqa: F401  (registers built-in solvers)
+from bathsim.controllers.loader import load_controller_file
 from bathsim.controllers.replay import ControllerReplay, replay_controller
 from bathsim.core.closedloop import SimResult, run_closed_loop
 from bathsim.core.controller import ControlContext, Controller
@@ -47,6 +48,7 @@ from bathsim.core.registry import (
     SOLVERS,
     RegistryEntry,
 )
+from bathsim.core.scenario import Scenario, load_scenario, save_scenario, simulate, validate
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.data.logs import MeasuredRun, load_log
 
@@ -107,6 +109,7 @@ __all__ = [
     "ParamInfo",
     "ParamSet",
     "PiecewiseConstant",
+    "Scenario",
     "SimResult",
     "Trajectory",
     "ValidationError",
@@ -120,12 +123,17 @@ __all__ = [
     "list_sensors",
     "list_setpoints",
     "list_solvers",
+    "load_controller_file",
     "load_log",
     "load_param_set",
+    "load_scenario",
     "model_capabilities",
     "replay_controller",
     "run_closed_loop",
     "run_open_loop",
     "save_param_set",
+    "save_scenario",
+    "simulate",
     "standard_input",
+    "validate",
 ]

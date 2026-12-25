@@ -2,7 +2,7 @@
 
 *Draft 2, 24 Dec 2026. **Status: approved by Tommy 24 Dec 2026, being implemented.***
 *Draft 2 records Tommy's decision that the controller picks **one duty per PWM period** (S2-D1), which also settles how the actuator works (S2-D4).*
-*Progress: M1 (PR 9) and M2 (PR 10) merged. M3 done.*
+*Progress: M1 to M3 (PRs 9 to 11) merged. M4 done; the run command is `bathsim run` instead of `scripts/run.py`.*
 
 *Read with the [roadmap](crystal-bath-simulator-roadmap.md) (§4 to §6, §8), [architecture](../architecture.md) and the [Stage 1 plan](stage-1-plan.md).*
 

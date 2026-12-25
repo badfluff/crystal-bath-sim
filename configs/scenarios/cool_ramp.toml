@@ -1,0 +1,19 @@
+# Hold 50 °C for an hour, then cool at 0.5 °C per hour.
+
+[controller]
+name = "firmware_pid"
+
+[setpoint]
+kind = "ramp"
+from_C = 50
+to_C = 46
+rate_C_per_h = 0.5
+start_s = 3600
+
+[initial]
+mode = "steady"                 # already holding T_probe when the run starts
+T_probe = 50
+T_room = 20.6
+
+[sim]
+t_end_s = 32400                 # 9 hours

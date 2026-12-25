@@ -1,6 +1,6 @@
 # Architecture (as built)
 
-*Living document. Updated at the end of each stage. Stage 1 (open-loop core) is done. Stage 2 (closed loop) is in progress: the loop runs from Python, and scenario files come next.*
+*Living document. Updated at the end of each stage. Stage 1 (open-loop core) is done. Stage 2 (closed loop) is in progress: the loop runs from scenario files ([how to use them](scenarios.md)), and the validation study comes next.*
 
 ## Blocks
 
@@ -53,6 +53,8 @@ r.decisions["duty"]                                   # one entry per decision
 | Setpoint | `bathsim/profiles/*` (base class in `core/setpoint.py`) | registry name (`SETPOINTS`) |
 | Open-loop runner | `core/openloop.py` | (internal) |
 | Closed-loop runner | `core/closedloop.py` | (internal) |
+| Scenario | `core/scenario.py` (`Scenario`, `validate`, `simulate`) | TOML file |
+| Your own controllers | `controllers/loader.py` | `controller.file` in a scenario |
 | Log loader | `data/logs.py` | (internal) |
 | Public API | `bathsim/api.py` | the only module front ends import |
 
