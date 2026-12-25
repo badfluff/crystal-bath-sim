@@ -363,10 +363,11 @@ Repo (private, on GitHub), `pyproject.toml`, uv, pytest, ruff, the package layou
 *Added 24 Dec 2026.* The goal is a 3-day run in well under a second, so changing a constant updates the plot live.
 
 - **What moves to C++:** the event loop, solver, models, sensor, heater, target profiles and controllers. **What stays in Python:** scenario files, parameter descriptions, metrics, `Session`, log loading and fitting.
-- **The Python engine stays as the reference.** The same scenario runs on both engines, and the tests compare them. `bathsim.api` doesn't change, so a front end doesn't care which engine runs.
+- **The Python engine stays as the reference.** The same scenario runs on both engines, and the tests compare them. `bathsim.api` doesn't change. The engine is one more scenario setting, so any front end works with either. Features added after Stage 3b may exist only in C++; `validate()` then says so clearly.
 - **Built on its own branch, in a `cpp/` folder,** and merged once it matches. Two long-lived branches would drift apart, and the comparison tests need both engines together.
 - **Each controller is its own small library** (a DLL on Windows), loaded while the program runs. The engine and controllers share only a small header. Changing a controller recompiles one file and leaves the engine alone. Python controllers still work, more slowly.
 - **Controller files avoid Arduino-specific code,** so the firmware can use the same file.
+- **Runs on Windows and Linux, including WSL.** CMake builds it, the code is standard C++, and the few differences (exporting and loading controller libraries) stay in one place. CI builds and tests on both systems. Windows and Linux builds are separate files, so each needs its own build. Results are compared within a tolerance, because the last digits can differ between compilers.
 
 Prototype timings (cloud machine, 4-node model with the firmware PID):
 
@@ -386,8 +387,8 @@ Compiling only the solver step gave 1.7x, because most of the remaining time is 
 | The functions Python can call on the engine | The binding file: about 8 s in the prototype |
 | The shared controller header | The engine and every controller |
 
-- **Done when:** both engines agree on every test scenario to a tolerance set in the stage plan, and a 3-day run with a C++ controller takes under 1 s on Tommy's PC.
-- **Decisions:** **[D-3b.1]** library connecting C++ to Python (pybind11 or nanobind). **[D-3b.2]** Windows compiler and build tool. **[D-3b.3]** `double` in the simulator and `float` on the board, or the same type in both.
+- **Done when:** both engines agree on every test scenario to a tolerance set in the stage plan, on both Windows and Linux, and a 3-day run with a C++ controller takes under 1 s on Tommy's PC.
+- **Decisions:** **[D-3b.1]** library connecting C++ to Python (pybind11 or nanobind). **[D-3b.2]** Windows compiler (the build tool is CMake). **[D-3b.3]** `double` in the simulator and `float` on the board, or the same type in both.
 
 ### Stage 3c: Tuning window
 *Added 24 Dec 2026.* A small PySide6 + pyqtgraph window: one plot of temperature and target, and sliders for the controller's constants, made from `describe()`. Each change reruns the scenario through `Session`. Stage 7 grows it into the full GUI.
