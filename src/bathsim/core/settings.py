@@ -137,7 +137,7 @@ def _controller(scn: Scenario) -> Iterable[Setting]:
         except ControllerFileError:
             pass  # validate() reports it
     yield _named("controller.name", spec.name, sorted(classes), "Which controller")
-    doc = "Your own .py file, relative to the scenario file (empty = built-in controllers)"
+    doc = "Your own .py or .cpp file, relative to the scenario file (empty = built-in controllers)"
     yield Setting("controller.file", "text", spec.file, doc, is_set=bool(spec.file))
     if spec.name in classes:
         yield _param_set("controller", spec)

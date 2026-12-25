@@ -98,7 +98,8 @@ def _engine_note(meta: dict) -> str:
     """Which engine ran, how long it took, and why it wasn't C++."""
     took = f"{meta['wall_time_s']:.2g} s"
     if meta["engine"] == "cpp":
-        return f"simulated by the C++ engine in {took}"
+        slow = " with a Python controller" if meta["controller_language"] == "python" else ""
+        return f"simulated by the C++ engine{slow} in {took}"
     why = meta["why_python"]
     return f"simulated by the Python engine in {took}" + ("" if why == "chosen" else f" ({why})")
 

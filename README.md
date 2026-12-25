@@ -14,7 +14,8 @@ Docs: [scenarios and recipes](docs/scenarios.md), [metrics](docs/metrics.md),
 [Session](docs/session.md), [architecture](docs/architecture.md), [numerics](docs/numerics.md), the
 [PWM period study](docs/heater-averaging.md) and the [model reference](docs/models/reference/README.md).
 
-Run a 3-day recipe (15 to 30 seconds), or [write your own controller](docs/scenarios.md):
+Run a 3-day recipe (15 to 30 seconds), or write your own controller in
+[Python](docs/scenarios.md) or [C++](docs/cpp-controllers.md):
 
 ```bash
 uv run --extra plot bathsim run configs/scenarios/grow_3day.toml
@@ -46,7 +47,7 @@ tr["T_probe"], tr["T_plate"], tr["T_tote"]
 | `cpp/` | The [C++ engine](cpp/README.md), an optional package. In progress (Stage 3b). |
 | `tests/` | pytest suite, including physics validation and golden replays of real logs. |
 | `scripts/` | Demo, benchmark, and model-reference generator. |
-| `controllers/` | Your own controllers; `my_pi.py` is an example to copy. |
+| `controllers/` | Your own controllers; `my_pi.py` and `my_pi.cpp` are examples to copy. |
 | `configs/` | Scenarios (`configs/scenarios/`), [reference scenarios](configs/reference/README.md) for testing engines, and model parameter sets (`configs/models/<model>__<set>.toml`). |
 | `data/logs/` | Raw CSV logs from the real hardware. |
 | `docs/plan/` | Roadmap ([draft 2](docs/plan/crystal-bath-simulator-roadmap.md)) and stage plans. |

@@ -113,9 +113,7 @@ private:
     std::string name_;
 };
 
-nb::dict run(const RunInput& in, const nb::callable& decide, std::string name,
-             const nb::callable& check) {
-    PythonController controller(decide, std::move(name));
+nb::dict run(const RunInput& in, Controller& controller, const nb::callable& check) {
     RunOutput out;
     {
         nb::gil_scoped_release release;  // other Python threads carry on meanwhile
@@ -133,6 +131,18 @@ nb::dict run(const RunInput& in, const nb::callable& decide, std::string name,
     d["power"] = table(std::move(out.power), 2);
     d["output_names"] = out.output_names;
     return d;
+}
+
+nb::dict run_python(const RunInput& in, const nb::callable& decide, std::string name,
+                    const nb::callable& check) {
+    PythonController controller(decide, std::move(name));
+    return run(in, controller, check);
+}
+
+nb::dict run_compiled(const RunInput& in, const ControllerLibrary& library,
+                      const std::vector<double>& params, const nb::callable& check) {
+    CompiledController controller(library, params);
+    return run(in, controller, check);
 }
 
 }  // namespace
@@ -204,7 +214,10 @@ NB_MODULE(_engine, m) {
              nb::kw_only(), nb::arg("decide_every_reading"), nb::arg("t_end_s"),
              nb::arg("record_dt_s"), nb::arg("n_records"));
 
-    m.def("run", &run, nb::arg("input"), nb::arg("decide"), nb::arg("name"), nb::arg("check"));
+    m.def("run_python", &run_python, nb::arg("input"), nb::arg("decide"), nb::arg("name"),
+          nb::arg("check"));
+    m.def("run_compiled", &run_compiled, nb::arg("input"), nb::arg("library"), nb::arg("params"),
+          nb::arg("check"));
     m.def("model_names", &model_names);
 
     nb::class_<ControllerLibrary>(m, "ControllerLibrary")

@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from bathsim.actuators.heater import Averaged, SlowPWM
+from bathsim.controllers.compiled import library_of
 from bathsim.core.controller import ControlContext, Controller
 from bathsim.core.model import Env
 from bathsim.core.sensor import Reading
@@ -28,7 +29,7 @@ from bathsim.sensors.ideal import Ideal
 from bathsim.solvers.fixed_step import RK4, Euler
 
 #: The ``bathsim_engine.VERSION`` this file was written for.
-VERSION = 1
+VERSION = 2
 
 #: Python class -> name in C++. A subclass doesn't count, since it may behave differently.
 MODELS = {
@@ -82,11 +83,19 @@ def loop(run: Any, check: Callable[[float], None]) -> Any:
 
     from bathsim.core.closedloop import LoopOutput
 
-    adapter = _Adapter(run.controller, run.target.value)
-    raw = bathsim_engine.run(_input(run), adapter.decide, type(run.controller).__name__, check)
-    names = ("t", "setpoint", "measured", "duty", "duty_raw")
-    decisions = dict(zip(names, _columns(raw["decisions"]), strict=True))
-    decisions |= adapter.telemetry()
+    names = ["t", "setpoint", "measured", "duty", "duty_raw"]
+    compiled = library_of(run.controller)
+    if compiled is not None:
+        library, params = compiled
+        raw = bathsim_engine.run_compiled(_input(run), library, params, check)
+        names += library.telemetry_names
+        telemetry = {}
+    else:
+        adapter = _Adapter(run.controller, run.target.value)
+        name = type(run.controller).__name__
+        raw = bathsim_engine.run_python(_input(run), adapter.decide, name, check)
+        telemetry = adapter.telemetry()
+    decisions = dict(zip(names, _columns(raw["decisions"]), strict=True)) | telemetry
     power_t, power_W = _columns(raw["power"])
     u_applied, T_room = _columns(raw["applied"])
     return LoopOutput(

@@ -299,6 +299,7 @@ def run_closed_loop(
     result.meta = {
         "engine": "cpp" if why_python is None else "python",
         "why_python": why_python,
+        "controller_language": _controller_language(ctl, why_python is None),
         "model": model_name or type(m).__name__,
         "param_set": pset_label,
         "params": p.to_dict(),
@@ -332,6 +333,15 @@ def _choose_engine(engine: Engine, run: RunSetup) -> tuple[Loop, str | None]:
     if engine == "cpp":
         raise ValueError(f"can't use the C++ engine: {reason}")
     return _python_loop, reason
+
+
+def _controller_language(controller: Controller, cpp_engine: bool) -> str:
+    """``"cpp"`` or ``"python"``: what made the decisions. Built-in ones follow the engine."""
+    from bathsim.controllers.compiled import CompiledController, library_of
+
+    if cpp_engine:
+        return "python" if library_of(controller) is None else "cpp"
+    return "cpp" if isinstance(controller, CompiledController) else "python"
 
 
 def _checker(
