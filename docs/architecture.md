@@ -1,6 +1,6 @@
 # Architecture (as built)
 
-*Living document. Updated at the end of each stage. Stage 1 (open-loop core) and Stage 2 (closed loop) are done. Runs are described by [scenario files](scenarios.md).*
+*Living document. Updated at the end of each stage. Stage 1 (open-loop core), Stage 2 (closed loop) and Stage 3 (recipes, metrics, `Session`) are done. Runs are described by [scenario files](scenarios.md).*
 
 ## Blocks
 

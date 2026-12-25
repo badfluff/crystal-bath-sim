@@ -50,7 +50,7 @@ Loading a scenario with a `file` runs that Python file, so only run scenarios yo
 
 ## Recipes
 
-A recipe is a list of segments, one after another. [`recipe.toml`](../configs/scenarios/recipe.toml) is a complete example.
+A recipe is a list of segments, one after another. [`recipe.toml`](../configs/scenarios/recipe.toml) is a short example, and [`grow_3day.toml`](../configs/scenarios/grow_3day.toml) is a full 3-day run.
 
 ```toml
 [setpoint]

@@ -6,19 +6,21 @@ measured by a DS18B20 probe. The simulator exists so control algorithms (bang-ba
 feedforward, ...) can be designed and tuned in seconds instead of hour-long real runs, with
 the goal of slow, smooth cooling ramps (0.5 to 1 °C/h) for growing single crystals.
 
-**Status:** Stage 2 is done: controllers drive the simulated bath in closed loop. With the real
-gains, the simulator predicts the 5 °C overshoot of a logged run to within 0.5 °C. See
-[architecture](docs/architecture.md), [numerics](docs/numerics.md),
-[metrics](docs/metrics.md), the
+**Status:** Stage 3 is done, so the backend is ready for a front end. A scenario file describes a
+whole multi-day recipe, each run is scored on how smoothly it cooled, and `Session` gives a front
+end undo and background runs. Next is a C++ engine that makes 3-day runs take under a second.
+
+Docs: [scenarios and recipes](docs/scenarios.md), [metrics](docs/metrics.md),
+[Session](docs/session.md), [architecture](docs/architecture.md), [numerics](docs/numerics.md), the
 [PWM period study](docs/heater-averaging.md) and the [model reference](docs/models/reference/README.md).
 
-Run a scenario, or [write your own controller](docs/scenarios.md):
+Run a 3-day recipe (15 to 30 seconds), or [write your own controller](docs/scenarios.md):
 
 ```bash
-uv run --extra plot bathsim run configs/scenarios/heat_to_50.toml
+uv run --extra plot bathsim run configs/scenarios/grow_3day.toml
 ```
 
-![Bang-bang and the firmware PID](docs/figures/stage2_step.png)
+![A 3-day cooling recipe](docs/figures/stage3_grow_3day.png)
 
 Or drive a model directly from Python with a known heater power:
 
@@ -44,7 +46,7 @@ tr["T_probe"], tr["T_plate"], tr["T_tote"]
 | `tests/` | pytest suite, including physics validation and golden replays of real logs. |
 | `scripts/` | Demo, benchmark, and model-reference generator. |
 | `controllers/` | Your own controllers; `my_pi.py` is an example to copy. |
-| `configs/` | Scenarios (`configs/scenarios/`) and model parameter sets (`configs/models/<model>__<set>.toml`). |
+| `configs/` | Scenarios (`configs/scenarios/`), [reference scenarios](configs/reference/README.md) for testing engines, and model parameter sets (`configs/models/<model>__<set>.toml`). |
 | `data/logs/` | Raw CSV logs from the real hardware. |
 | `docs/plan/` | Roadmap ([draft 2](docs/plan/crystal-bath-simulator-roadmap.md)) and stage plans. |
 | `docs/models/` | Model specs: theoretical, data-driven, implementation guide, tote-air study. |

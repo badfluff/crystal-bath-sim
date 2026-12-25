@@ -1,0 +1,26 @@
+# On/off control: exact timing of every switch, and a target that jumps.
+
+[model]
+name = "empirical_fopdt"
+
+[controller]
+name = "bang_bang"
+
+[controller.params]
+hysteresis_C = 0.3
+
+[setpoint]
+kind = "step"
+from_C = 25
+to_C = 40
+at_s = 600
+
+[sensor]
+name = "ideal"
+
+[initial]
+mode = "rest"
+T_room = 20.6
+
+[sim]
+t_end_s = 7200

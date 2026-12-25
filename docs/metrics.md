@@ -67,6 +67,8 @@ So two real runs whose 10 min scores differ by less than about 0.1 °C/h can't b
 
 Readings are averaged over 1 minute before reversals are counted. Otherwise a reading that flickers between two sensor steps would count as the bath warming up.
 
+**Slower ramps are harder for the controller too.** At 0.25 °C/h the bath takes 15 minutes to cross one sensor step, so the controller sees a staircase and nudges the heater at each stair. In a test on `empirical_sopdt` (55 to 51 °C at 0.25 °C/h, then to 45 °C at 0.5 °C/h, firmware PID with Ki 0.00002), the slower ramp had a 10 min rate error of 0.057 °C/h and the faster one 0.017. With the sensor's rounding switched off, both were about 0.016.
+
 ## Changing the windows and thresholds
 
 ```python

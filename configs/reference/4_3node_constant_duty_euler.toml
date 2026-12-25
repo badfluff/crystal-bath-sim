@@ -1,0 +1,34 @@
+# Open loop with the simplest solver, from states given one by one.
+
+[model]
+name = "theoretical_3node"
+
+[controller]
+name = "constant_duty"
+
+[controller.params]
+duty = 0.35
+
+[setpoint]
+kind = "constant"
+T_C = 50
+
+[solver]
+name = "euler"
+max_step_s = 0.5
+
+[room]
+kind = "constant"
+T_C = 19
+
+[initial]
+mode = "explicit"
+u_before_start_W = 60
+
+[initial.states]
+T_plate = 60
+T_water = 40
+T_probe = 39
+
+[sim]
+t_end_s = 3600

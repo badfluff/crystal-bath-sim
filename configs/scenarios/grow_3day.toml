@@ -1,0 +1,35 @@
+# A full crystal-growing run: 3 days of cooling, slower at first while the crystal is small.
+# Takes 15 to 30 seconds to simulate.
+
+[controller]
+name = "firmware_pid"
+
+[controller.params]
+Ki = 0.00002                    # gentler than the firmware's 0.0003, which overshoots
+
+[setpoint]
+kind = "recipe"
+
+[[setpoint.segments]]           # heat up and settle
+kind = "step"
+to_C = 55
+duration_h = 4
+
+[[setpoint.segments]]           # 40 hours
+kind = "ramp"
+to_C = 45
+rate_C_per_h = 0.25
+
+[[setpoint.segments]]           # 28 hours
+kind = "ramp"
+to_C = 31
+rate_C_per_h = 0.5
+
+[room]
+kind = "day_night"
+mean_C = 20.6
+swing_C = 3                     # warmest minus coldest
+warmest_at_h = 6
+
+[sim]
+record_dt_s = 10

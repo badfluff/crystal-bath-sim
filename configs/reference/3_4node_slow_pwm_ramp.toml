@@ -1,0 +1,27 @@
+# The full physics model with real on/off switching, starting from a steady 50 °C.
+
+[model]
+name = "theoretical_4node"
+
+[controller]
+name = "firmware_pid"
+
+[setpoint]
+kind = "ramp"
+from_C = 50
+to_C = 49.5
+rate_C_per_h = 0.5
+start_s = 600
+
+[actuator]
+name = "slow_pwm"
+period_s = 10
+
+[room]
+kind = "points"
+t_h = [0, 0.5, 1]
+T_C = [20, 22, 21]
+
+[initial]
+mode = "steady"
+T_probe = 50
