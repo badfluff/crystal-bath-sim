@@ -21,7 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
         "run",
         help="simulate scenario files, then save a plot and the data",
         description="Simulate one to three scenario files. Saves one plot with all of them, "
-        "and one CSV each.",
+        "plus the data and the scores of each as CSV.",
     )
     run.add_argument("scenarios", nargs="+", type=Path, metavar="scenario.toml")
     run.add_argument(
@@ -68,8 +68,10 @@ def _run(args: argparse.Namespace) -> int:
             f"range {T.min():.2f} to {T.max():.2f} °C, mean duty {100 * r['duty'].mean():.1f} %"
         )
     args.out.mkdir(parents=True, exist_ok=True)
+    _print_metrics(results)
     for stem, r in results.items():
         print(f"saved {r.to_csv(args.out / f'{stem}.csv')}")
+        print(f"saved {r.metrics().to_csv(args.out / f'{stem}_metrics.csv')}")
     try:
         import matplotlib
     except ImportError:
@@ -82,6 +84,20 @@ def _run(args: argparse.Namespace) -> int:
     plot_closed_loop(results, title="Simulated: " + " vs ".join(results), path=png)
     print(f"saved {png}")
     return 0
+
+
+def _print_metrics(results: dict) -> None:
+    from bathsim import api
+
+    if len(results) > 1:
+        try:
+            print(f"\n{api.compare(results)}\n")
+            return
+        except ValueError:  # the targets differ too much for one table
+            pass
+    for stem, r in results.items():
+        title = f"{stem}\n" if len(results) > 1 else ""
+        print(f"\n{title}{r.metrics()}\n")
 
 
 def main(argv: list[str] | None = None) -> int:

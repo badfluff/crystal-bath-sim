@@ -8,15 +8,21 @@ another language needs one lookup function rather than a class for every kind.
 from __future__ import annotations
 
 import bisect
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar, Literal, Self
+
+import numpy as np
 
 from bathsim.core.issues import Issue, errors
 from bathsim.core.params import ParamsBase
+
+#: Differences smaller than this (seconds or °C) are rounding errors.
+_TOL = 1e-6
 
 
 @dataclass(frozen=True)
@@ -26,6 +32,39 @@ class Piece:
     t_start_s: float
     T_start_C: float
     rate_C_per_h: float = 0.0
+
+
+@dataclass(frozen=True)
+class Phase:
+    """A stretch of a run that is scored by itself (see :mod:`bathsim.core.metrics`).
+
+    ``kind`` says what the target does: ``"step"`` jumps at the start and then stays,
+    ``"hold"`` stays where it was, and ``"ramp"`` moves.
+    """
+
+    kind: Literal["step", "hold", "ramp"]
+    t_start_s: float
+    t_end_s: float
+    T_start_C: float
+    T_end_C: float
+
+    @property
+    def duration_s(self) -> float:
+        return self.t_end_s - self.t_start_s
+
+    @property
+    def rate_C_per_h(self) -> float:
+        """Average slope of the target."""
+        return (self.T_end_C - self.T_start_C) / self.duration_s * 3600.0
+
+    def __str__(self) -> str:
+        what = {
+            "step": f"step to {self.T_end_C:g} °C",
+            "hold": f"hold at {self.T_end_C:.4g} °C",
+            "ramp": f"ramp from {self.T_start_C:.4g} to {self.T_end_C:.4g} °C "
+            f"at {self.rate_C_per_h:.3g} °C/h",
+        }[self.kind]
+        return f"{what}, {self.t_start_s / 3600:.4g} to {self.t_end_s / 3600:.4g} h"
 
 
 class PieceTable:
@@ -47,6 +86,37 @@ class PieceTable:
         """Target in °C at time ``t`` in seconds."""
         p = self.pieces[max(bisect.bisect_right(self._starts, t) - 1, 0)]
         return p.T_start_C + p.rate_C_per_h * max(t - p.t_start_s, 0.0) / 3600.0
+
+    def values(self, t: np.ndarray) -> np.ndarray:
+        """:meth:`value` for many times at once."""
+        i = np.maximum(np.searchsorted(self._starts, t, side="right") - 1, 0)
+        start, T, rate = np.array(
+            [(p.t_start_s, p.T_start_C, p.rate_C_per_h) for p in self.pieces]
+        ).T
+        return T[i] + rate[i] * np.maximum(t - start[i], 0.0) / 3600.0
+
+    def phases(self, t_end: float, join_slopes: bool = False) -> tuple[Phase, ...]:
+        """The run up to ``t_end`` as phases, one per piece.
+
+        The first phase is a step, since the bath usually starts somewhere else. With
+        ``join_slopes``, neighbouring pieces that all rise or all fall become one ramp.
+        """
+        out: list[Phase] = []
+        ends = [*self._starts[1:], math.inf]
+        for p, end in zip(self.pieces, ends, strict=True):
+            end = min(end, t_end)
+            if end - p.t_start_s <= _TOL:
+                continue
+            T1 = p.T_start_C + p.rate_C_per_h * (end - p.t_start_s) / 3600.0
+            jumps = not out or abs(p.T_start_C - out[-1].T_end_C) > _TOL
+            kind = "ramp" if p.rate_C_per_h else "step" if jumps else "hold"
+            new = Phase(kind, p.t_start_s, end, p.T_start_C, T1)
+            joins = join_slopes and not jumps and kind == out[-1].kind == "ramp"
+            if joins and new.rate_C_per_h * out[-1].rate_C_per_h > 0:
+                old = out.pop()
+                new = Phase("ramp", old.t_start_s, end, old.T_start_C, T1)
+            out.append(new)
+        return tuple(out)
 
     def rate(self, t: float) -> float:
         """Slope of the target in °C/h at time ``t``. At a corner, the slope that follows it."""
@@ -97,13 +167,18 @@ class Setpoint(ABC):
         return None
 
     @cached_property
-    def _table(self) -> PieceTable:
+    def table(self) -> PieceTable:
+        """The pieces, ready for looking up."""
         return PieceTable(self.pieces())
+
+    def phases(self, t_end: float) -> tuple[Phase, ...]:
+        """The stretches of a run of ``t_end`` seconds that are scored separately."""
+        return self.table.phases(t_end)
 
     def value(self, t: float) -> float:
         """Target in °C at time ``t`` in seconds."""
-        return self._table.value(t)
+        return self.table.value(t)
 
     def rate(self, t: float) -> float:
         """Slope of the target in °C/h at time ``t``."""
-        return self._table.rate(t)
+        return self.table.rate(t)
