@@ -1,13 +1,18 @@
 """Things that several tests share."""
 
+import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 from scipy.integrate import solve_ivp
 
 from bathsim.controllers.loader import load_controller_file
 
 ROOT = Path(__file__).resolve().parents[1]
+
+#: For tests of what only g++ does.
+needs_gcc = pytest.mark.skipif(sys.platform == "win32", reason="needs g++")
 
 LEVEL = """
 #include <bathsim/controller.hpp>
@@ -57,4 +62,4 @@ def scipy_states(model, x0, pieces, t_end, env, rtol=1e-10, atol=1e-10):
     return x
 
 
-__all__ = ["ROOT", "exact_1node", "scipy_states", "own_controller", "write_level"]
+__all__ = ["ROOT", "exact_1node", "needs_gcc", "scipy_states", "own_controller", "write_level"]

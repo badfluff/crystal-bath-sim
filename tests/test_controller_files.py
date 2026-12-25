@@ -2,13 +2,12 @@
 
 import logging
 import os
-import shutil
 import subprocess
 import sys
 
 import numpy as np
 import pytest
-from helpers import ROOT, write_level
+from helpers import ROOT, needs_gcc, write_level
 
 from bathsim import api, engine
 from bathsim.controllers import compiled
@@ -20,7 +19,7 @@ MY_PI = api.load_scenario(ROOT / "configs" / "scenarios" / "my_pi.toml")
 @pytest.fixture(autouse=True)
 def own_cache(tmp_path, monkeypatch):
     """A cache folder of its own for each test."""
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "my cache"))
 
 
 def duty(cls, **params):
@@ -28,6 +27,7 @@ def duty(cls, **params):
     return cls(**params).update(ctx)
 
 
+@needs_gcc
 @pytest.mark.parametrize(
     "source",
     sorted(
@@ -68,16 +68,17 @@ def test_an_edited_include_is_noticed(tmp_path):
     assert duty(load_controller_file(path)) == 0.75
 
 
-def test_an_unchanged_file_is_compiled_only_once(tmp_path, monkeypatch):
+def test_an_unchanged_file_is_compiled_only_once(tmp_path):
     path = write_level(tmp_path / "level.cpp")
     first = compiled.compile_file(path)
-    monkeypatch.setattr(subprocess, "run", None)  # would fail if called
+    made = first.stat().st_mtime_ns
     assert compiled.compile_file(path) == first
+    assert first.stat().st_mtime_ns == made
 
 
 def test_mistakes_are_reported_with_the_line(tmp_path):
     path = write_level(tmp_path / "level.cpp", extra=" + typo")
-    with pytest.raises(ControllerFileError, match=r"(?s)doesn't compile.*level\.cpp:8:.*typo"):
+    with pytest.raises(ControllerFileError, match=r"(?s)doesn't compile.*level\.cpp[:(]8\b.*typo"):
         load_controller_file(path)
     scn = MY_PI.with_value("controller", {"name": "level", "file": str(path)})
     [issue] = api.validate(scn)
@@ -103,7 +104,9 @@ def test_other_problems(tmp_path, monkeypatch):
 
     fresh = write_level(tmp_path / "fresh.cpp")
     with monkeypatch.context() as m:
-        m.setattr(shutil, "which", lambda name: None)
+        for name in ("PATH", "ProgramFiles(x86)"):  # where it is looked for
+            m.setenv(name, str(tmp_path))
+        m.delenv("CXX", raising=False)
         with pytest.raises(ControllerFileError, match="no C\\+\\+ compiler"):
             load_controller_file(fresh)
     with pytest.raises(ControllerFileError, match="written in C\\+\\+"):
@@ -136,6 +139,7 @@ BATHSIM_CONTROLLER(Bad, "bad", "Writes past the end of its array")
 """
 
 
+@needs_gcc
 def test_checked_mode_stops_at_the_bad_line(tmp_path):
     path = tmp_path / "bad.cpp"
     path.write_text(OUT_OF_BOUNDS)
@@ -151,6 +155,7 @@ api.run_closed_loop("empirical_fopdt", bad, 50, api.InitialConditions.rest(20), 
     assert "bad.cpp:7:" in done.stderr and "index 3 out of bounds" in done.stderr
 
 
+@needs_gcc
 def test_checked_mode_changes_no_results(monkeypatch):
     path = MY_PI.controller_path()
     a, normal = api.simulate(MY_PI), load_controller_file(path)
@@ -158,3 +163,10 @@ def test_checked_mode_changes_no_results(monkeypatch):
     b, checked = api.simulate(MY_PI), load_controller_file(path)
     assert checked is not normal  # it was compiled again
     np.testing.assert_array_equal(a["T_probe"], b["T_probe"])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Linux has the checks")
+def test_checked_mode_is_refused_on_windows(tmp_path, monkeypatch):
+    monkeypatch.setenv("BATHSIM_CHECKED", "1")
+    with pytest.raises(ControllerFileError, match="WSL"):
+        load_controller_file(write_level(tmp_path / "level.cpp"))

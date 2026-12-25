@@ -4,22 +4,22 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from helpers import needs_gcc
 
 from bathsim import engine
+from bathsim.controllers.compiled import compile_file
 
 SOURCES = Path(__file__).resolve().parent / "controllers"
 FLAGS = ["-std=c++17", "-Wall", "-Wextra", "-Werror", f"-I{engine.INCLUDE_DIR}"]
 
 
-def build(source: Path, folder: Path):
-    out = folder / f"{source.stem}.so"
-    subprocess.run(["g++", *FLAGS, "-O1", "-shared", "-fPIC", source, "-o", out], check=True)
-    return engine.ControllerLibrary(str(out))
+def build(source: Path):
+    return engine.ControllerLibrary(str(compile_file(source)))
 
 
 @pytest.fixture(scope="module")
-def everything(tmp_path_factory):
-    return build(SOURCES / "everything.cpp", tmp_path_factory.mktemp("lib"))
+def everything():
+    return build(SOURCES / "everything.cpp")
 
 
 def update(c, **changes):
@@ -71,8 +71,8 @@ def test_an_error_in_setpoint_at_comes_back(everything):
         update(engine.CompiledController(everything, [1.0, 0.1]), setpoint_at=broken)
 
 
-def test_minimal_controller(tmp_path):
-    lib = build(SOURCES / "minimal.cpp", tmp_path)
+def test_minimal_controller():
+    lib = build(SOURCES / "minimal.cpp")
     assert lib.params == [] and lib.telemetry_names == []
     c = engine.CompiledController(lib, [])
     assert update(c) == 0.25 and c.telemetry() == []
@@ -83,15 +83,17 @@ def test_wrong_number_of_parameters(everything):
         engine.CompiledController(everything, [1.0])
 
 
-def test_bad_files(tmp_path):
+def test_bad_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     with pytest.raises(RuntimeError, match="can't load controller"):
-        engine.ControllerLibrary(str(tmp_path / "missing.so"))
+        engine.ControllerLibrary(str(tmp_path / "missing.dll"))
     source = tmp_path / "forgot.cpp"
     source.write_text("int x = 0;\n")
     with pytest.raises(RuntimeError, match="BATHSIM_CONTROLLER"):
-        build(source, tmp_path)
+        build(source)
 
 
+@needs_gcc
 @pytest.mark.parametrize("name", ["everything.cpp", "minimal.cpp"])
 def test_compiles_the_way_the_board_would(name):
     flags = ["-DARDUINO=10800", "-fno-exceptions", "-fno-rtti", "-fsyntax-only"]
