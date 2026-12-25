@@ -33,6 +33,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="change a value for this run, for example --set controller.params.Kp=0.04",
     )
     run.add_argument("--out", type=Path, default=Path("out"), help="output folder (default: out)")
+    show = sub.add_parser(
+        "settings",
+        help="list every value a scenario file can set",
+        description="List every adjustable value of a scenario: its path for --set, the value in "
+        "effect, its range, and what it does. Values marked * are set in the file.",
+    )
+    show.add_argument("scenario", type=Path, metavar="scenario.toml")
     return parser
 
 
@@ -60,7 +67,7 @@ def _run(args: argparse.Namespace) -> int:
         scenario = api.load_scenario(path)
         for key, value in changes:
             scenario = scenario.with_value(key, value)
-        r = api.simulate(scenario)
+        r = api.simulate(scenario, progress=_show_progress(path.stem))
         results[path.stem] = r
         T = r["T_probe"]
         print(
@@ -83,6 +90,43 @@ def _run(args: argparse.Namespace) -> int:
     png = args.out / ("_vs_".join(results) + ".png")
     plot_closed_loop(results, title="Simulated: " + " vs ".join(results), path=png)
     print(f"saved {png}")
+    return 0
+
+
+def _show_progress(name: str):
+    """A progress line for long runs, only when someone is watching the terminal."""
+    if not sys.stderr.isatty():
+        return None
+
+    def show(fraction: float) -> None:
+        end = "\r" + " " * 60 + "\r" if fraction >= 1 else ""
+        print(f"\r{name}: {100 * fraction:3.0f} %{end}", end="", file=sys.stderr, flush=True)
+
+    return show
+
+
+def _settings(args: argparse.Namespace) -> int:
+    from bathsim import api
+
+    rows = []
+    for s in api.describe(api.load_scenario(args.scenario)):
+        value = "-" if s.value is None else s.value
+        value = f"{value:g}" if isinstance(value, int | float) else str(value)
+        if s.kind == "choice":
+            limits = " | ".join(c or '""' for c in s.choices)
+        elif s.min is not None and s.max is not None:
+            limits = f"{s.min:g} to {s.max:g} {s.unit}"
+        else:
+            limits = s.unit
+        rows.append((s.section, s.path, value + (" *" if s.is_set else ""), limits, s.doc))
+    wide = max(len(r[1]) for r in rows)
+    previous = rows[0][0]
+    for section, path, value, limits, doc in rows:
+        if section != previous:
+            print()
+        previous = section
+        print(f"{path:<{wide}}  {value:<14}  {limits}".rstrip())
+        print(f"{'':<{wide}}    {doc}")
     return 0
 
 
@@ -109,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     from bathsim.core.issues import ValidationError
 
     try:
-        return _run(args)
+        return _settings(args) if args.command == "settings" else _run(args)
     except ValidationError as exc:
         print("The scenario has problems:", file=sys.stderr)
         for issue in exc.issues:

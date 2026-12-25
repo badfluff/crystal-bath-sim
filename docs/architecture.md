@@ -56,6 +56,7 @@ r.decisions["duty"]                                   # one entry per decision
 | Closed-loop runner | `core/closedloop.py` | (internal) |
 | Scenario | `core/scenario.py` (`Scenario`, `validate`, `simulate`) | TOML file |
 | Your own controllers | `controllers/loader.py` | `controller.file` in a scenario |
+| Settings list for front ends | `core/settings.py` (`api.describe(scenario)`) | (internal) |
 | Scores | `core/metrics.py` (`compute_metrics`, `compare`) | (internal) |
 | Log loader | `data/logs.py` | (internal) |
 | Public API | `bathsim/api.py` | the only module front ends import |
