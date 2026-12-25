@@ -1,5 +1,15 @@
-// The event loop: one closed-loop run from start to end. The counterpart of `_python_loop` in
-// core/closedloop.py, where the order of events is explained.
+// The event loop: one closed-loop run from start to end.
+//
+// It jumps from event to event. When several fall at the same time, they run in this order:
+//
+// 1. Sample: the sensor looks at the probe temperature.
+// 2. Ready: a finished reading reaches the controller's inbox.
+// 3. Decide: the controller picks a duty, and the heater turns it into power until the next
+//    decision.
+// 4. Record: the state is stored for the result.
+//
+// The first decision happens when the first reading is ready, and PWM periods are counted from
+// there. Until then the heater keeps the power it had before the run.
 #pragma once
 
 #include <functional>
@@ -7,30 +17,17 @@
 #include <vector>
 
 #include "controller_library.hpp"
+#include "heater.hpp"
 #include "plant.hpp"
+#include "sensor.hpp"
 #include "signals.hpp"
 
 namespace bathsim {
 
-struct SensorSettings {
-    double sample_period_s = 0;
-    double latency_s = 0;     // from taking a sample to having the reading
-    double resolution_C = 0;  // 0 = no rounding
-    double noise_std_C = 0;
-    // Random numbers with standard deviation 1, one per sample, drawn by Python. That way both
-    // engines get the same noise. May be empty if noise_std_C is 0.
-    std::vector<double> noise;
-};
-
-struct HeaterSettings {
-    bool switching = false;  // true: real on/off switching; false: spread evenly
-    double P_rated_W = 0;
-    double period_s = 0;
-};
-
 struct RunInput : PlantInput {
     double duty_before = 0;  // u_before_W as a duty, for the controller's reset
     SensorSettings sensor;
+    std::vector<double> noise;  // see Sensor
     HeaterSettings heater;
     PieceTable target;
     bool decide_every_reading = false;  // instead of once per PWM period

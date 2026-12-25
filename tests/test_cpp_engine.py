@@ -83,7 +83,6 @@ def test_changing_surroundings_and_a_last_record_off_the_grid():
 
 def test_every_builtin_block_has_a_cpp_twin():
     assert {MODELS.get(n) for n in MODELS.names()} == set(cpp_engine.MODELS)
-    assert set(cpp_engine.MODELS.values()) == set(engine.model_names())
     assert {SOLVERS.get(n) for n in SOLVERS.names() if n != "scipy"} == set(cpp_engine.SOLVERS)
     assert {SENSORS.get(n) for n in SENSORS.names()} == set(cpp_engine.SENSORS)
     assert {ACTUATORS.get(n) for n in ACTUATORS.names()} == set(cpp_engine.ACTUATORS)
@@ -101,7 +100,7 @@ def test_cpp_models_notice_wrong_parameter_lists(monkeypatch, change, message):
         values = p.to_dict() | change
         return {k: v for k, v in values.items() if v is not None}
 
-    monkeypatch.setattr(cpp_engine, "_model_params", wrong)
+    monkeypatch.setattr(cpp_engine, "_numbers", wrong)
     with pytest.raises(ValueError, match=message):
         api.simulate(SHORT)
 

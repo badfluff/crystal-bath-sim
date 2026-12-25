@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
 
 namespace bathsim {
 namespace {
@@ -39,10 +38,21 @@ State Solver::advance(const Model& model, State x, double u, const Env& env, dou
     return x;
 }
 
-SolverKind solver_kind(const std::string& name) {
-    if (name == "euler") return SolverKind::euler;
-    if (name == "rk4") return SolverKind::rk4;
-    throw std::invalid_argument("no C++ solver named " + name);
+const std::vector<SolverInfo>& solvers() {
+    static const std::vector<SolverInfo> all = [] {
+        SolverInfo euler, rk4;
+        euler.name = "euler";
+        euler.description = "Forward Euler, fixed step (first order; for comparison)";
+        euler.make = [](ParamReader& p) -> Solver { return {SolverKind::euler, p("max_step_s")}; };
+        rk4.name = "rk4";
+        rk4.description = "Classic 4th-order Runge-Kutta, fixed step (default)";
+        rk4.make = [](ParamReader& p) -> Solver { return {SolverKind::rk4, p("max_step_s")}; };
+        euler.params = rk4.params = {
+            {"max_step_s", 1, 1e-3, 600, "s", "Largest substep", "plan S1-D3", Scale::log},
+        };
+        return std::vector<SolverInfo>{euler, rk4};
+    }();
+    return all;
 }
 
 }  // namespace bathsim

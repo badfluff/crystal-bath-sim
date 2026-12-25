@@ -29,7 +29,7 @@ from bathsim.sensors.ideal import Ideal
 from bathsim.solvers.fixed_step import RK4, Euler
 
 #: The ``bathsim_engine.VERSION`` this file was written for.
-VERSION = 3
+VERSION = 4
 
 #: Python class -> name in C++. A subclass doesn't count, since it may behave differently.
 MODELS = {
@@ -40,8 +40,8 @@ MODELS = {
     Theoretical4Node: "theoretical_4node",
 }
 SOLVERS = {Euler: "euler", RK4: "rk4"}
-SENSORS = (DS18B20, Ideal)
-ACTUATORS = (Averaged, SlowPWM)
+SENSORS = {DS18B20: "ds18b20", Ideal: "ideal"}
+ACTUATORS = {Averaged: "averaged", SlowPWM: "slow_pwm"}
 
 _REBUILD = "uv sync --extra cpp"
 
@@ -114,7 +114,7 @@ def model(name: str, params: Any) -> Any:
     """The C++ model, for questions that need no run: derivatives, steady states and so on."""
     import bathsim_engine
 
-    return bathsim_engine.Model(name, _model_params(params))
+    return bathsim_engine.Model(name, _numbers(params))
 
 
 def open_loop(
@@ -150,11 +150,11 @@ def _set_plant(
     """The part of the input that every kind of run needs."""
     x.set_model(
         name=MODELS[type(model)],
-        params=_model_params(params),
+        params=_numbers(params),
         x0=x0.tolist(),
         u_before_W=u_before_W,
     )
-    x.set_solver(name=SOLVERS[type(solver)], max_step_s=solver.options.max_step_s)
+    x.set_solver(name=SOLVERS[type(solver)], params=_numbers(solver.options))
     x.set_env(
         before=_env(env.before),
         times=env.times.tolist(),
@@ -172,20 +172,15 @@ def _input(run: Any) -> Any:
 
     x = bathsim_engine.RunInput()
     _set_plant(x, run.model, run.params, run.solver, run.env, run.x0, run.u_before_W)
-    s = run.sensor.p
-    noise_std = getattr(s, "noise_std_C", 0.0)
+    noisy = getattr(run.sensor.p, "noise_std_C", 0.0) > 0
     x.set_sensor(
-        sample_period_s=s.sample_period_s,
-        latency_s=run.sensor.latency_s,
-        resolution_C=getattr(s, "resolution_C", 0.0),
-        noise_std_C=noise_std,
-        noise=_noise(run) if noise_std > 0 else np.empty(0),
+        name=SENSORS[type(run.sensor)],
+        params=_numbers(run.sensor.p),
+        noise=_noise(run) if noisy else np.empty(0),
     )
-    heater = run.actuator.p
     x.set_heater(
-        switching=isinstance(run.actuator, SlowPWM),
-        P_rated_W=heater.P_rated_W,
-        period_s=heater.period_s,
+        name=ACTUATORS[type(run.actuator)],
+        params=_numbers(run.actuator.p),
         duty_before=run.duty_before,
     )
     x.set_target(pieces=[(p.t_start_s, p.T_start_C, p.rate_C_per_h) for p in run.target.pieces])
@@ -198,12 +193,12 @@ def _input(run: Any) -> Any:
     return x
 
 
-def _model_params(p: Any) -> dict[str, float]:
-    """The parameters as numbers. The one option among them becomes 0 or 1."""
-    values = p.to_dict()
-    if "radiation" in values:
-        values["explicit_radiation"] = float(values.pop("radiation") == "explicit")
-    return values
+def _numbers(p: Any) -> dict[str, float]:
+    """The parameters as numbers. An option becomes its position in the list of choices."""
+    return {
+        i.name: float(i.meta.choices.index(i.value) if i.kind == "option" else i.value)
+        for i in p.describe()
+    }
 
 
 def _env(e: Env) -> tuple[float, bool]:
