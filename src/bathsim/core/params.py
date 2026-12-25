@@ -33,7 +33,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Self
 
-from bathsim.core.issues import Issue, ValidationError, errors
+from bathsim.core.issues import Issue, ValidationError, errors, prefixed
 
 _META_KEY = "bathsim"
 
@@ -206,6 +206,25 @@ class ParamsBase:
             )
         new = dataclasses.replace(self, **_coerce(type(self), changes))
         return new.checked() if validate else new
+
+    def with_changes(self, changes: Mapping[str, Any], path: str = "") -> tuple[Self, list[Issue]]:
+        """A changed copy plus every problem with it, for callers that report instead of raise.
+
+        Values that can't be used at all are left out of the copy. ``path`` is put in front of
+        each issue's path.
+        """
+        found: list[Issue] = []
+        new = self
+        for name, value in changes.items():
+            try:
+                new = new.replace(validate=False, **{name: value})
+            except ValidationError as exc:
+                found.extend(exc.issues)
+        return new, prefixed([*found, *new.validate()], path)
+
+    def validate_at(self, path: str) -> list[Issue]:
+        """:meth:`validate`, with ``path`` put in front of each issue's path."""
+        return prefixed(self.validate(), path)
 
     # ---- (de)serialization ---------------------------------------------------------------
     def to_dict(self) -> dict[str, Any]:

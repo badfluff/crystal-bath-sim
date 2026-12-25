@@ -20,7 +20,7 @@ from pathlib import Path
 import bathsim.actuators  # noqa: F401  (registers built-in actuators)
 import bathsim.controllers  # noqa: F401  (registers built-in controllers)
 import bathsim.models  # noqa: F401  (registers built-in models)
-import bathsim.profiles  # noqa: F401  (registers built-in setpoints)
+import bathsim.profiles  # noqa: F401  (registers built-in setpoints and rooms)
 import bathsim.sensors  # noqa: F401  (registers built-in sensors)
 import bathsim.solvers  # noqa: F401  (registers built-in solvers)
 from bathsim.controllers.loader import load_controller_file
@@ -43,6 +43,7 @@ from bathsim.core.registry import (
     ACTUATORS,
     CONTROLLERS,
     MODELS,
+    ROOMS,
     SENSORS,
     SETPOINTS,
     SOLVERS,
@@ -83,6 +84,11 @@ def list_setpoints() -> list[RegistryEntry]:
     return SETPOINTS.list()
 
 
+def list_rooms() -> list[RegistryEntry]:
+    """Registered room-temperature profiles."""
+    return ROOMS.list()
+
+
 def list_param_sets(model: str) -> list[Path]:
     """Parameter-set files for a model or controller (built-in first, then ./configs)."""
     return _list_param_set_paths(model)
@@ -120,6 +126,7 @@ __all__ = [
     "list_controllers",
     "list_models",
     "list_param_sets",
+    "list_rooms",
     "list_sensors",
     "list_setpoints",
     "list_solvers",

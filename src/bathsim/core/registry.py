@@ -108,6 +108,8 @@ ACTUATORS: Registry[Any] = Registry("actuator")
 CONTROLLERS: Registry[Any] = Registry("controller")
 #: Setpoint profiles (``Setpoint`` subclasses).
 SETPOINTS: Registry[Any] = Registry("setpoint")
+#: Room-temperature profiles (``Room`` subclasses).
+ROOMS: Registry[Any] = Registry("room")
 
 
 def register_model(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
@@ -138,3 +140,8 @@ def register_controller(name: str, *, description: str, **meta: Any) -> Callable
 def register_setpoint(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
     """Class decorator registering a setpoint profile in :data:`SETPOINTS`."""
     return SETPOINTS.decorator(name, description=description, **meta)
+
+
+def register_room(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
+    """Class decorator registering a room-temperature profile in :data:`ROOMS`."""
+    return ROOMS.decorator(name, description=description, **meta)

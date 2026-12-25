@@ -3,7 +3,7 @@
     scn = load_scenario("configs/scenarios/heat_to_50.toml")
     result = simulate(scn.with_value("controller.params.Kp", 0.04))
 
-File layout (only ``controller``, ``setpoint`` and ``sim.t_end_s`` have no defaults)::
+File layout (only ``controller`` and ``setpoint`` have no defaults)::
 
     [model]
     name = "empirical_sopdt"
@@ -24,6 +24,10 @@ File layout (only ``controller``, ``setpoint`` and ``sim.t_end_s`` have no defau
     to_C = 46
     rate_C_per_h = 0.5
 
+    [room]                              # optional: a room temperature that changes
+    kind = "day_night"                  # then initial.T_room must be left out
+    mean_C = 20.6
+
     [actuator]                          # name, then its numbers (same for sensor and solver)
     name = "averaged"
     period_s = 2.0
@@ -34,7 +38,7 @@ File layout (only ``controller``, ``setpoint`` and ``sim.t_end_s`` have no defau
     T_probe = 50
 
     [sim]
-    t_end_s = 36000
+    t_end_s = 36000                     # optional if the setpoint has an end
 
 Scenarios are never changed in place. :meth:`Scenario.with_value` returns a changed copy.
 """
@@ -45,6 +49,7 @@ import copy
 import dataclasses
 import math
 import os
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -54,7 +59,7 @@ from typing import Any
 import tomli_w
 
 from bathsim.core.closedloop import SimResult, run_closed_loop
-from bathsim.core.issues import Issue, ValidationError, errors
+from bathsim.core.issues import Issue, ValidationError, errors, prefixed
 from bathsim.core.model import InitialConditions, resolve_initial
 from bathsim.core.params import ParamsBase
 from bathsim.core.paramsets import default_param_set, list_param_sets, load_param_set
@@ -62,6 +67,7 @@ from bathsim.core.registry import (
     ACTUATORS,
     CONTROLLERS,
     MODELS,
+    ROOMS,
     SENSORS,
     SETPOINTS,
     SOLVERS,
@@ -72,12 +78,16 @@ from bathsim.core.registry import (
 #: Sections made of a name and the block's own numbers: section -> (key for the name, default).
 _BLOCKS = {
     "setpoint": ("kind", None),
+    "room": ("kind", None),
     "sensor": ("name", "ds18b20"),
     "actuator": ("name", "averaged"),
     "solver": ("name", "rk4"),
 }
+#: Blocks that may be left out completely.
+_OPTIONAL = {"room"}
+#: Profiles build themselves from their table, because some hold lists or read files.
+_PROFILES: dict[str, Registry] = {"setpoint": SETPOINTS, "room": ROOMS}
 _REGISTRIES: dict[str, Registry] = {
-    "setpoint": SETPOINTS,
     "sensor": SENSORS,
     "actuator": ACTUATORS,
     "solver": SOLVERS,
@@ -105,7 +115,7 @@ class ControllerSpec:
 
 @dataclass(frozen=True)
 class BlockSpec:
-    """A setpoint, sensor, actuator or solver: its name and any changed parameters."""
+    """A setpoint, room, sensor, actuator or solver: its name and any changed parameters."""
 
     name: str
     params: dict[str, Any] = field(default_factory=dict)
@@ -113,10 +123,14 @@ class BlockSpec:
 
 @dataclass(frozen=True)
 class InitialSpec:
-    """Initial conditions; see :class:`~bathsim.core.model.InitialConditions`."""
+    """Initial conditions; see :class:`~bathsim.core.model.InitialConditions`.
+
+    ``T_room`` is the room temperature for the whole run (default 20 °C), unless the scenario
+    has a ``[room]`` section. That section then gives it, and ``T_room`` must be left out.
+    """
 
     mode: str = "rest"
-    T_room: float = 20.0
+    T_room: float | None = None
     T_probe: float | None = None
     states: dict[str, float] | None = None
     u_before_start_W: float | None = None
@@ -124,9 +138,12 @@ class InitialSpec:
 
 @dataclass(frozen=True)
 class SimSpec:
-    """Run length, recording, decision timing and random seed."""
+    """Run length, recording, decision timing and random seed.
 
-    t_end_s: float
+    Without ``t_end_s``, the run lasts until the setpoint's own end.
+    """
+
+    t_end_s: float | None = None
     record_dt_s: float = 1.0
     decide_on: str = "period"
     seed: int = 0
@@ -138,13 +155,14 @@ class Scenario:
 
     controller: ControllerSpec
     setpoint: BlockSpec
-    sim: SimSpec
+    sim: SimSpec = field(default_factory=SimSpec)
+    room: BlockSpec | None = None
     model: ModelSpec = field(default_factory=ModelSpec)
     sensor: BlockSpec = field(default_factory=lambda: BlockSpec("ds18b20"))
     actuator: BlockSpec = field(default_factory=lambda: BlockSpec("averaged"))
     solver: BlockSpec = field(default_factory=lambda: BlockSpec("rk4"))
     initial: InitialSpec = field(default_factory=InitialSpec)
-    #: Folder that ``controller.file`` is relative to. Set by :func:`load_scenario`.
+    #: Folder that the scenario's file names are relative to. Set by :func:`load_scenario`.
     base_dir: Path | None = field(default=None, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
@@ -152,6 +170,8 @@ class Scenario:
         out: dict[str, Any] = {}
         for section in ("model", "controller", *_BLOCKS, "initial", "sim"):
             spec = getattr(self, section)
+            if spec is None:
+                continue
             if section in _BLOCKS:
                 out[section] = {_BLOCKS[section][0]: spec.name, **spec.params}
             else:
@@ -182,6 +202,8 @@ class Scenario:
         if issues:
             raise ValidationError(issues, "scenario")
         for section, (key, default) in _BLOCKS.items():
+            if section in _OPTIONAL and section not in data:
+                continue
             table = dict(data.get(section, {}))
             name = table.pop(key, default)
             if name is None:
@@ -216,25 +238,12 @@ class Scenario:
         """A copy with one value changed.
 
         ``path`` is dotted, following the TOML layout: ``"controller.params.Kp"``,
-        ``"actuator.period_s"``, ``"setpoint.rate_C_per_h"``, ``"sim.t_end_s"``. ``None`` removes
-        a value, so that its default applies again.
+        ``"actuator.period_s"``, ``"setpoint.segments[1].rate_C_per_h"`` (counting from 0),
+        ``"sim.t_end_s"``. ``None`` removes a value, so that its default applies again. A bare
+        section name, such as ``"setpoint"``, replaces (or removes) the whole section.
         """
         data = self.to_dict()
-        *parents, last = path.split(".")
-        table = data
-        for i, key in enumerate(parents):
-            table = table.setdefault(key, {})
-            if not isinstance(table, dict):
-                raise ValidationError(
-                    [Issue("error", path, f"{'.'.join(parents[: i + 1])} is not a table")],
-                    "scenario",
-                )
-        if not parents or not last:
-            raise ValidationError([Issue("error", path, "expected section.setting")], "scenario")
-        if value is None:
-            table.pop(last, None)
-        else:
-            table[last] = value
+        _set_path(data, path, copy.deepcopy(value))
         return Scenario.from_dict(data, self.base_dir)
 
     def controller_path(self) -> Path | None:
@@ -242,6 +251,41 @@ class Scenario:
         if not self.controller.file:
             return None
         return (self.base_dir or Path.cwd()) / self.controller.file
+
+
+def _set_path(data: dict[str, Any], path: str, value: Any) -> None:
+    """Set (or with None, remove) the value at a path like ``setpoint.segments[1].to_C``."""
+
+    def fail(message: str):
+        raise ValidationError([Issue("error", path, message)], "scenario")
+
+    keys: list[str | int] = []
+    for part in path.split("."):
+        match = re.fullmatch(r"([^\[\]]+)((?:\[\d+\])*)", part)
+        if match is None:
+            fail("expected a path like section.setting or section.list[0].setting")
+        keys += [match[1], *(int(n) for n in re.findall(r"\d+", match[2]))]
+    if len(keys) == 1 and value is not None and not isinstance(value, Mapping):
+        fail("expected section.setting")
+    here: Any = data
+    name = ""
+    for i, key in enumerate(keys):
+        if isinstance(key, int):
+            if not isinstance(here, list):
+                fail(f"{name} is not a list")
+            if key >= len(here):
+                fail(f"{name} has {len(here)} entries, counting from 0")
+        elif not isinstance(here, dict):
+            fail(f"{name} is not a table")
+        name += f"[{key}]" if isinstance(key, int) else f"{'.' if name else ''}{key}"
+        if i < len(keys) - 1:
+            here = here[key] if isinstance(key, int) else here.setdefault(key, {})
+        elif value is not None:
+            here[key] = value
+        elif isinstance(key, int):
+            del here[key]
+        else:
+            here.pop(key, None)
 
 
 # ------------------------------------------------------------------------------------------
@@ -266,17 +310,20 @@ def load_scenario(path: str | Path) -> Scenario:
 
 
 def save_scenario(scenario: Scenario, path: str | Path) -> Path:
-    """Write a scenario as TOML. ``controller.file`` is adjusted to stay valid from there."""
+    """Write a scenario as TOML. File names in it are adjusted to stay valid from there."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = scenario.to_dict()
-    source = scenario.controller_path()
-    if source is not None and not Path(scenario.controller.file).is_absolute():
+    for section in ("controller", "setpoint", "room"):
+        file = data.get(section, {}).get("file")
+        if not isinstance(file, str) or Path(file).is_absolute():
+            continue
+        source = ((scenario.base_dir or Path.cwd()) / file).resolve()
         try:
-            relative = os.path.relpath(source.resolve(), path.resolve().parent)
-            data["controller"]["file"] = Path(relative).as_posix()
+            relative = os.path.relpath(source, path.resolve().parent)
+            data[section]["file"] = Path(relative).as_posix()
         except ValueError:  # another drive on Windows
-            data["controller"]["file"] = str(source.resolve())
+            data[section]["file"] = str(source)
     with path.open("wb") as fh:
         tomli_w.dump(data, fh)
     return path
@@ -332,14 +379,32 @@ def _resolve(scn: Scenario) -> tuple[dict[str, Any], list[Issue]]:
         p = _apply(params_cls(), spec.params, section, issues)
         kwargs[section] = cls(p) if p is not None else None
 
-    _check_sim(scn.sim, kwargs.get("sensor"), issues)
+    profiles: dict[str, Any] = {}
+    for section, registry in _PROFILES.items():
+        spec = getattr(scn, section)
+        cls = None if spec is None else _lookup(registry, spec.name, f"{section}.kind", issues)
+        if cls is not None:
+            profiles[section], found = cls.from_spec(spec.params, scn.base_dir)
+            issues.extend(prefixed(found, section))
+    setpoint, room = profiles.get("setpoint"), profiles.get("room")
+    kwargs["setpoint"] = setpoint
+
+    t_end = scn.sim.t_end_s
+    if t_end is None and setpoint is not None:
+        t_end = setpoint.end_s
+        if t_end is None:
+            message = f"required, because a {scn.setpoint.name!r} setpoint has no end of its own"
+            issues.append(Issue("error", "sim.t_end_s", message))
+    _check_sim(scn.sim, t_end, kwargs.get("sensor"), issues)
     kwargs.update(
-        t_end=scn.sim.t_end_s,
+        t_end=t_end,
         record_dt=scn.sim.record_dt_s,
         decide_on=scn.sim.decide_on,
         seed=scn.sim.seed,
     )
-    init = _initial(scn.initial, issues)
+    if room is not None and not errors(issues):
+        kwargs["env"] = room.signal(t_end)
+    init = _initial(scn, room, issues)
     kwargs["init"] = init
     if init is not None and kwargs.get("params") is not None:
         try:
@@ -400,7 +465,7 @@ def _params(
         try:
             base = load_param_set(paths[spec.param_set], params_cls).params
         except ValidationError as exc:
-            issues.extend(_prefixed(exc.issues, f"{kind}.param_set"))
+            issues.extend(prefixed(exc.issues, f"{kind}.param_set"))
             return None
     elif kind == "model":
         base = default_param_set(spec.name).params
@@ -413,29 +478,19 @@ def _apply(
     base: ParamsBase, changes: Mapping[str, Any], path: str, issues: list[Issue]
 ) -> ParamsBase | None:
     """``base`` with ``changes``, or None after recording every problem with them."""
-    found: list[Issue] = []
-    good = base
-    for name, value in changes.items():
-        try:
-            good = good.replace(validate=False, **{name: value})
-        except ValidationError as exc:
-            found.extend(exc.issues)
-    found.extend(good.validate())
-    issues.extend(_prefixed(found, path))
+    good, found = base.with_changes(changes, path)
+    issues.extend(found)
     return None if errors(found) else good
-
-
-def _prefixed(issues: list[Issue], path: str) -> list[Issue]:
-    return [dataclasses.replace(i, path=f"{path}.{i.path}" if i.path else path) for i in issues]
 
 
 def _is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _check_sim(sim: SimSpec, sensor: Any, issues: list[Issue]) -> None:
-    for name in ("t_end_s", "record_dt_s"):
-        value = getattr(sim, name)
+def _check_sim(sim: SimSpec, t_end: Any, sensor: Any, issues: list[Issue]) -> None:
+    for name, value in (("t_end_s", t_end), ("record_dt_s", sim.record_dt_s)):
+        if name == "t_end_s" and value is None:
+            continue  # already reported, or the setpoint that would give it is broken
         if not _is_number(value) or value <= 0:
             issues.append(Issue("error", f"sim.{name}", f"must be a number > 0, got {value!r}"))
         elif name == "t_end_s" and sensor is not None and value <= sensor.ready_time(0):
@@ -448,8 +503,16 @@ def _check_sim(sim: SimSpec, sensor: Any, issues: list[Issue]) -> None:
         issues.append(Issue("error", "sim.seed", f"must be a whole number >= 0, got {sim.seed!r}"))
 
 
-def _initial(spec: InitialSpec, issues: list[Issue]) -> InitialConditions | None:
-    numbers = {"T_room": spec.T_room, "T_probe": spec.T_probe}
+def _initial(scn: Scenario, room: Any, issues: list[Issue]) -> InitialConditions | None:
+    spec = scn.initial
+    if scn.room is not None and spec.T_room is not None:
+        message = "leave this out: the [room] section already gives the room temperature"
+        issues.append(Issue("error", "initial.T_room", message))
+        return None
+    T_room = spec.T_room if spec.T_room is not None else 20.0
+    if room is not None:
+        T_room = room.start_C
+    numbers = {"T_room": T_room, "T_probe": spec.T_probe}
     numbers["u_before_start_W"] = spec.u_before_start_W
     numbers.update({f"states.{k}": v for k, v in (spec.states or {}).items()})
     bad = [k for k, v in numbers.items() if v is not None and not _is_number(v)]
@@ -458,7 +521,7 @@ def _initial(spec: InitialSpec, issues: list[Issue]) -> InitialConditions | None
         return None
     try:
         return InitialConditions(
-            **{f.name: getattr(spec, f.name) for f in dataclasses.fields(spec)}
+            **{f.name: getattr(spec, f.name) for f in dataclasses.fields(spec)} | {"T_room": T_room}
         )
     except ValueError as exc:
         issues.append(Issue("error", "initial", str(exc)))

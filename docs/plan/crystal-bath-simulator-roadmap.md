@@ -359,6 +359,19 @@ Repo (private, on GitHub), `pyproject.toml`, uv, pytest, ruff, the package layou
 
 > **Second addendum to Stage 3 (24 Dec 2026).** Stage 3 now also builds the `Session` object from §5.2, which S2-D6 had put in Stage 7. Tommy wants the backend complete and ready for a front end, not extended later. It covers the current scenario, latest and pinned results, undo and redo, background runs that can be cancelled, change notifications, and reloading a controller file on request. It is tested without a GUI. Watching files for changes stays with the front end.
 
+> **Third addendum to Stage 3 (25 Dec 2026).** Approved by Tommy with the [Stage 3 plan](stage-3-plan.md). Where these differ from the text above or from §4 and §5, these apply.
+>
+> | What changed | Before | Now | Why |
+> |---|---|---|---|
+> | Function profiles (S3-D2) | Any Python function of time | A `points` list, typed in or read from a CSV | A function can't be saved in a scenario file or run in C++ |
+> | Recipe timing (S3-D1) | Not specified | Recipes follow the clock and never wait for the bath | The target is known in advance, and the C++ engine and firmware stay simple |
+> | What the controller sees (S3-D3) | Time, target, readings, lookahead | The same, plus `ctx.setpoint_rate` | Feedforward needs the slope. Adding it later would change the C++ header all controllers share |
+> | Room temperature (S3-D4) | One number in `[initial]` | The same, or a `[room]` section when it changes | One fact, one place |
+> | Rate-error window (S3-D5, was D-3.2) | Open | 10 min as the main score, 60 min beside it | A 60 min window hides oscillation |
+> | Reversals (S3-D6, was D-3.1) | Open | A climb of more than 0.05 °C, with readings averaged over 1 min first | Raw readings flicker between sensor steps |
+> | Which temperature is scored (S3-D7) | True water and measured | True *probe* and measured | The data-driven models have no water temperature, and the scores agree to within about 2% |
+> | `progress` and `cancel`, `describe()` for a whole scenario (§5.1) | Stage not specified | Built in Stage 3 | `Session` and the Stage 3c sliders need them |
+
 ### Stage 3b: C++ engine
 *Added 24 Dec 2026.* The goal is a 3-day run in well under a second, so changing a constant updates the plot live.
 
@@ -482,9 +495,9 @@ Built only on `bathsim.api` + `Session`:
 - **[D-7.1]** Docstring style (NumPy recommended).
 - **[D-E1], [D-E2], [D-E3]** ensemble tolerance, size and sampling ranges (Stage 5).
 - **[D-3b.1], [D-3b.2], [D-3b.3]** C++ binding library, Windows compiler, number type (Stage 3b).
-- **[D-1.1], [D-3.1], [D-3.2], [D-7.2]** can wait until their stages.
+- **[D-1.1], [D-7.2]** can wait until their stages.
 
 ## 10. Next steps
 1. Stages 0 to 2 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6; [stage-2-plan.md](stage-2-plan.md), PRs 9–13).
-2. Next build step: Stage 3 (profiles, metrics and `Session`), then the C++ engine (3b) and the tuning window (3c).
+2. In progress: Stage 3 ([stage-3-plan.md](stage-3-plan.md)), then the C++ engine (3b) and the tuning window (3c).
 3. In parallel on the hardware: Tests 0–2 from `docs/experiments/test-plan.md`, including weighing the beaker and measuring heater watts. Add a tote-air sensor if possible.

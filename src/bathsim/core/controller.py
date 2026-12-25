@@ -48,6 +48,8 @@ class ControlContext:
             Empty if none arrived. Default: one reading of ``measured`` taken now.
         setpoint_at: Target at any time, so a controller can look ahead along a ramp. By
             default it returns the current setpoint for every time.
+        setpoint_rate: Slope of the target now, in °C per hour (negative while cooling, 0 in a
+            hold). At a corner, it is the slope that follows.
         signals: Other measured values by name (for example tote air temperature).
     """
 
@@ -57,6 +59,7 @@ class ControlContext:
     measured: float
     readings: tuple[Reading, ...] | None = None
     setpoint_at: Callable[[float], float] | None = None
+    setpoint_rate: float = 0.0
     signals: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:

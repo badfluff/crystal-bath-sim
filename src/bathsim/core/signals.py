@@ -55,8 +55,8 @@ class PiecewiseConstant:
 
     def breakpoints(self, t0: float, t1: float) -> np.ndarray:
         """Change times strictly inside (t0, t1)."""
-        t = self.times
-        return t[(t > t0) & (t < t1)]
+        first = bisect.bisect_right(self._tlist, t0)
+        return self.times[first : max(first, bisect.bisect_left(self._tlist, t1))]
 
     def shifted(self, delay: float, before: Any = _MISSING) -> PiecewiseConstant:
         """The same signal delayed by ``delay`` seconds."""

@@ -1,0 +1,33 @@
+# A whole run in one file: heat up, cool slowly, hold. The room warms and cools over the day.
+
+[controller]
+name = "firmware_pid"
+
+[controller.params]
+Ki = 0.00002                    # gentler than the firmware's 0.0003, which overshoots
+
+[setpoint]
+kind = "recipe"
+
+[[setpoint.segments]]           # segments[0]
+kind = "step"                   # jump to a temperature and stay there
+to_C = 55
+duration_h = 4                  # includes the time the bath needs to heat up
+
+[[setpoint.segments]]           # segments[1]
+kind = "ramp"                   # move at a steady rate
+to_C = 50
+rate_C_per_h = 0.5              # always positive; to_C gives the direction
+
+[[setpoint.segments]]           # segments[2]
+kind = "hold"                   # stay at the current target
+duration_h = 2
+
+[room]
+kind = "day_night"
+mean_C = 20.6
+swing_C = 2                     # warmest minus coldest
+warmest_at_h = 6                # hours after the run starts
+
+[sim]
+record_dt_s = 10                # no t_end_s: the run lasts as long as the recipe

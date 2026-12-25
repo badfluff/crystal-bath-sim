@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from bathsim.core.params import ParamsBase, param
 from bathsim.core.registry import register_setpoint
-from bathsim.core.setpoint import Setpoint
+from bathsim.core.setpoint import Piece, Setpoint
 
 
 def _temperature(default: float, doc: str):
@@ -22,8 +22,8 @@ class ConstantParams(ParamsBase):
 class Constant(Setpoint):
     Params = ConstantParams
 
-    def value(self, t):
-        return self.p.T_C
+    def pieces(self):
+        return [Piece(0.0, self.p.T_C)]
 
 
 @dataclass(frozen=True)
@@ -37,8 +37,8 @@ class StepParams(ParamsBase):
 class Step(Setpoint):
     Params = StepParams
 
-    def value(self, t):
-        return self.p.to_C if t >= self.p.at_s else self.p.from_C
+    def pieces(self):
+        return [Piece(0.0, self.p.from_C), Piece(self.p.at_s, self.p.to_C)]
 
 
 @dataclass(frozen=True)
@@ -65,10 +65,15 @@ class RampParams(ParamsBase):
 class Ramp(Setpoint):
     Params = RampParams
 
-    def value(self, t):
+    def pieces(self):
         p = self.p
-        if t <= p.start_s:
-            return p.from_C
-        if t >= p.start_s + p.duration_s:
-            return p.to_C
-        return p.from_C + (p.to_C - p.from_C) * (t - p.start_s) / p.duration_s
+        rate = p.rate_C_per_h if p.to_C > p.from_C else -p.rate_C_per_h
+        return [
+            Piece(0.0, p.from_C),
+            Piece(p.start_s, p.from_C, rate),
+            Piece(p.start_s + p.duration_s, p.to_C),
+        ]
+
+    @property
+    def end_s(self):
+        return self.p.start_s + self.p.duration_s
