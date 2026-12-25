@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from bathsim import api
 from bathsim.gui import edits
 from bathsim.gui.ranges import SliderRange, is_number
+from bathsim.gui.recipe_table import RecipeTable
 from bathsim.gui.widgets import (
     ChoiceBox,
     NumberBox,
@@ -126,7 +127,11 @@ class Section(QWidget):
         top.addWidget(self.button)
         top.addWidget(self.summary, 1)
         self.body = QWidget()
-        self.grid = QGridLayout(self.body)
+        inside = QVBoxLayout(self.body)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.setSpacing(0)
+        self.grid = QGridLayout()
+        inside.addLayout(self.grid)
         self.grid.setContentsMargins(6, 0, 0, 6)
         self.grid.setHorizontalSpacing(8)
         self.grid.setVerticalSpacing(5)
@@ -186,6 +191,9 @@ class SettingsPanel(QScrollArea):
             line = QFrame(frameShape=QFrame.Shape.HLine)
             line.setProperty("rule", True)
             column.addWidget(line)
+        self.recipe = RecipeTable()
+        self.recipe.edited.connect(lambda new: self._set("setpoint.segments", new))
+        self.sections["Target"].body.layout().addWidget(self.recipe)
         note = QLabel("Click a name to set its slider's range.\n• differs from the saved file.")
         note.setProperty("dim", True)
         note.setContentsMargins(12, 8, 10, 8)
@@ -204,11 +212,19 @@ class SettingsPanel(QScrollArea):
 
     def refresh(self) -> None:
         settings = self.bench.session.settings
+        values = {s.path: s.value for s in settings}
         for title, names in GROUPS:
-            self._refresh_section(title, [s for s in settings if s.section in names])
+            self._refresh_section(title, [s for s in settings if s.section in names], values)
+        target = self.bench.session.scenario.setpoint
+        self.recipe.setVisible(target.name == "recipe")
+        if target.name == "recipe":
+            saved = self.bench.saved.setpoint.params.get("segments")
+            self.recipe.show_segments(target.params.get("segments"), saved)
         self._show_problems()
 
-    def _refresh_section(self, title: str, settings: list[api.Setting]) -> None:
+    def _refresh_section(
+        self, title: str, settings: list[api.Setting], values: dict[str, object]
+    ) -> None:
         section = self.sections[title]
         shown = [s for s in settings if self._has_row(s)]
         shape = tuple(
@@ -228,11 +244,13 @@ class SettingsPanel(QScrollArea):
             row.show(s)
             changed = s.path not in self._saved or self._saved[s.path] != s.value
             row.label.setText(("• " if changed else "") + label_of(s))
-        section.summary.setText(summary(title, {s.path: s.value for s in settings}))
+        section.summary.setText(summary(title, values))
 
     def _has_row(self, s: api.Setting) -> bool:
         if s.path == "controller.file":
             return False  # part of the controller list
+        if s.path.startswith("setpoint.segments"):
+            return False  # in the recipe table
         # Nothing to choose from: the only choice is the default set.
         return not (s.path.endswith(".param_set") and len(s.choices) < 2 and not s.value)
 
@@ -241,6 +259,7 @@ class SettingsPanel(QScrollArea):
         by_path = {i.path: i.message for i in issues}
         for path, row in self.rows.items():
             row.show_problem(by_path.pop(path, None))
+        self.recipe.take_problems(by_path)
         self.problems.setText("\n".join(f"{p}: {m}" if p else m for p, m in by_path.items()))
         self.problems.setVisible(bool(by_path))
 
@@ -454,8 +473,10 @@ def summary(title: str, values: dict[str, object]) -> str:
             half = number_text(half / 2) if is_number(half) else "?"
             return f"day and night, {text('room.mean_C')} ± {half} °C"
         return str(kind)
+    end = values.get("sim.t_end_s")
+    hours = number_text(round(end / 3600, 2)) if is_number(end) else ""
     return {
-        "Target": text("setpoint.kind"),
+        "Target": f"{text('setpoint.kind')}, {hours} h" if hours else text("setpoint.kind"),
         "Controller": text("controller.name"),
         "Model": text("model.name"),
         "Start": {
