@@ -21,8 +21,11 @@ Everything a [scenario](scenarios.md) can set is on the left, in sections that f
 - **A recipe** is a table with one row per segment. Gray numbers are worked out, such as how long a ramp takes. The ⋯ menu inserts, moves and removes segments. The first one must be a step.
 - **Pin run** (Ctrl+P) keeps the run on the plots and in the table, so you can compare it with the next ones. Each pinned run keeps its color. The table says which settings differ from the current run, and prints the best score in bold. **Restore** goes back to a pinned run's settings.
 - **All scores** has every score. Click a segment above the plots to see only that one.
+- **Model check** runs the same controller and target on every model, and marks the worst score of each column with ▲. No model is the real bath, so a controller that only does well on one of them is a risk. While this tab is in front, the plots show the models instead of the pinned runs. It starts again shortly after each change.
 - **Your own controller:** *Make a copy to edit…* under Controller writes the current built-in controller to a `.cpp` file, uses it with the same values, and opens it in VS Code. Every time you save the file, it is compiled and run again. If it doesn't compile, the *Messages* tab lists the errors. Click one to go to its line. The old run and sliders stay until the file compiles.
 - **Another editor:** set its command under Edit, Editor, such as `notepad++ -n{line} {file}`.
+
+![The model check](figures/gui_model_check.png)
 
 ![A compiler error in the window](figures/gui_messages.png)
 
@@ -65,6 +68,7 @@ The code is in `src/bathsim/gui/` and uses only `bathsim.api`.
 | `runs_panel.py`, `scores_panel.py`, `compare.py` | The tables below the plots, and what they compare |
 | `messages_panel.py`, `messages.py` | The list of problems, and reading compiler errors |
 | `filewatch.py`, `editor.py` | Noticing a saved file, and opening one in your editor |
+| `model_check.py`, `model_check_panel.py` | Running every model in the background, and the table |
 | `edits.py` | Changes that involve several values, such as another kind of target |
 | `plots.py`, `segment_bar.py`, `traces.py` | The plots, the bar above them, and the numbers they draw |
 | `theme.py` | Colors |
