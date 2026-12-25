@@ -468,6 +468,8 @@ Built only on `bathsim.api` + `Session`:
 
 > **Second addendum to Stage 7 (24 Dec 2026).** `Session` and controller reloading move to Stage 3, which replaces the addendum above. Stage 7 extends the Stage 3c window, and adds watching controller files and rebuilding C++ ones on save.
 
+> **Third addendum to Stage 7 (25 Dec 2026).** Stage 7 comes next, before Stages 4 to 6, and takes the place of Stage 3c. Decisions and steps: [stage-7-gui-plan.md](stage-7-gui-plan.md).
+
 ### Stage 8: Back to hardware
 - Translate the chosen controller to C++ in the firmware's existing structure (`PIDController.hpp`-style class).
 - **Equivalence test:** feed one recorded input sequence to both the Python controller and the C++ class (compiled natively on your PC with a small stub for `Arduino.h`, no ESP32 needed) and check that the outputs match.

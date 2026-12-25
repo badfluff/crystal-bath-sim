@@ -31,6 +31,7 @@ from bathsim.core.metrics import (
     Metrics,
     compare,
     compute_metrics,
+    cooling_rate,
     score_phase,
 )
 from bathsim.core.model import Env, InitialConditions
@@ -151,6 +152,7 @@ __all__ = [
     "ValidationError",
     "compare",
     "compute_metrics",
+    "cooling_rate",
     "default_param_set",
     "describe",
     "find_param_set",

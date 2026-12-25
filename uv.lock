@@ -34,7 +34,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pyqtgraph", marker = "extra == 'gui'", specifier = ">=0.13.7" },
-    { name = "pyside6", marker = "extra == 'gui'", specifier = ">=6.7" },
+    { name = "pyside6", marker = "extra == 'gui'", specifier = ">=6.8" },
     { name = "tomli-w", specifier = ">=1.2.0" },
 ]
 provides-extras = ["plot", "gui"]

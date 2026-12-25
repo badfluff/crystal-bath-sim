@@ -230,3 +230,11 @@ def test_cli_prints_and_saves_metrics(tmp_path, capsys):
     rows = list(csv.DictReader((tmp_path / "s_metrics.csv").open()))
     settling = {r["signal"]: r["value"] for r in rows if r["metric"] == "settling_h"}
     assert settling == {"true": "inf", "measured": "inf"}
+
+
+def test_cooling_rate_is_centered():
+    t = np.arange(0, 7200, 10.0)
+    T = 50 - 0.5 * t / 3600
+    when, rate = api.cooling_rate(t, T, 10)
+    assert when[0] == 300 and when[-1] == t[-1] - 300
+    assert rate == pytest.approx(-0.5)

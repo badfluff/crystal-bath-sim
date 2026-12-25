@@ -10,10 +10,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0  # for Qt
+      - run: uv sync --extra gui
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest
+      - run: uv run --extra gui pytest
 
   windows:
     # Windows minutes cost more than Linux ones, so not for every push to a branch as well.
@@ -22,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync
-      - run: uv run pytest
+      - run: uv sync --extra gui
+      - run: uv run --extra gui pytest
       - run: uv run --extra plot bathsim run configs/scenarios/my_pi.toml
       - run: uv run python scripts/benchmark.py
