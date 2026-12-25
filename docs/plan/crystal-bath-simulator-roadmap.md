@@ -403,8 +403,13 @@ Compiling only the solver step gave 1.7x, because most of the remaining time is 
 - **Done when:** both engines agree on every test scenario to a tolerance set in the stage plan, on both Windows and Linux, and a 3-day run with a C++ controller takes under 1 s on Tommy's PC.
 - **Decisions:** **[D-3b.1]** library connecting C++ to Python (pybind11 or nanobind). **[D-3b.2]** Windows compiler (the build tool is CMake). **[D-3b.3]** `double` in the simulator and `float` on the board, or the same type in both.
 
+> **Addendum to Stage 3b (25 Dec 2026).** The [Stage 3b plan](stage-3b-plan.md) is approved. Linux and WSL come first, and native Windows moves to the new Stage 3d. Decisions: nanobind (D-3b.1), `double` in the simulator and on the board (D-3b.3). D-3b.2, the Windows compiler, is now part of Stage 3d.
+
 ### Stage 3c: Tuning window
 *Added 24 Dec 2026.* A small PySide6 + pyqtgraph window: one plot of temperature and target, and sliders for the controller's constants, made from `describe()`. Each change reruns the scenario through `Session`. Stage 7 grows it into the full GUI.
+
+### Stage 3d: Native Windows build of the engine
+*Added 25 Dec 2026.* Starts once the Linux version is stable. Choose the compiler (recommended: Visual Studio Build Tools), export and load controller libraries as DLLs, compile controller files on Windows, and add a Windows CI job that runs the same comparison tests. Until then, the C++ engine runs in WSL, and the Python engine runs everywhere.
 
 ### Stage 4: Light calibration (measure the easy things, fit what's identifiable)
 Runs in parallel with Stage 3. `load_log`, `empirical_fopdt`/`empirical_sopdt` and the golden replays already exist from Stage 1. Per §3a, the aim is "plausible and anchored", not "every parameter pinned".
@@ -475,6 +480,7 @@ Built only on `bathsim.api` + `Session`:
 | 3 Profiles + metrics + `Session` | 2 | medium |
 | 3b C++ engine | 3 | medium |
 | 3c Tuning window | 3b | small |
+| 3d Windows build | 3b, stable on Linux | small |
 | 4 Light calibration | 1, new test data (parallel with 3) | small–medium |
 | 5 Sweeps + model ensemble | 3b, 4 | small–medium |
 | 6 Control design | 3–5 | open-ended |
@@ -494,7 +500,7 @@ Built only on `bathsim.api` + `Session`:
 - **[D-6.1]** Averaged heater input by default, exact PWM as an option, plus the comparison study (recommended)?
 - **[D-7.1]** Docstring style (NumPy recommended).
 - **[D-E1], [D-E2], [D-E3]** ensemble tolerance, size and sampling ranges (Stage 5).
-- **[D-3b.1], [D-3b.2], [D-3b.3]** C++ binding library, Windows compiler, number type (Stage 3b).
+- **[D-3b.2]** Windows compiler (Stage 3d).
 - **[D-1.1], [D-7.2]** can wait until their stages.
 
 ## 10. Next steps

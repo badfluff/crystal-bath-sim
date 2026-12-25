@@ -1,6 +1,6 @@
 # Stage 3b implementation plan: the C++ engine
 
-*25 Dec 2026. **Status: draft 1, for Tommy to review.** No engine code has been written yet.*
+*25 Dec 2026. **Status: approved by Tommy 25 Dec 2026,** with one change: Linux and WSL come first, and native Windows moves to a new Stage 3d (§6).*
 
 *Read with the [roadmap](crystal-bath-simulator-roadmap.md) (Stage 3b in §8), the [Stage 3 plan](stage-3-plan.md) (§6, what crosses into C++) and [architecture](../architecture.md).*
 
@@ -17,7 +17,7 @@ Rewrite the calculation core in C++ so that a 3-day run takes well under a secon
 - run any existing scenario file unchanged, about 100 times faster;
 - write a controller in one `.cpp` file, point a scenario at it, and run it without a separate build step;
 - use that same file in the ESP32 firmware;
-- do all of this on Windows, Linux and WSL.
+- do all of this on Linux and WSL. Windows follows in Stage 3d.
 
 There is still no window. That is Stage 3c, and it needs this speed.
 
@@ -25,7 +25,7 @@ There is still no window. That is Stage 3c, and it needs this speed.
 
 ## 2. What I checked before writing this
 
-These were throwaway tests on a Linux cloud machine. **Nothing has been tried on Windows yet,** which is why Windows comes first in the milestones.
+These were throwaway tests on a Linux cloud machine.
 
 **Both engines can agree almost exactly.** C++ and Python will differ in the last digits. The worry was that rounding in the sensor could turn such a tiny difference into a different reading, and then a different run. I shifted the starting temperatures of all five reference scenarios and compared:
 
@@ -126,6 +126,8 @@ engine = "auto"      # or "cpp" or "python"
 ```cpp
 #include <bathsim/controller.hpp>
 
+using namespace bathsim;
+
 class MyPI {
 public:
     static constexpr ParamInfo params[] = {
@@ -148,7 +150,7 @@ private:
     double Kp, Ki, integral = 0;
 };
 
-BATHSIM_CONTROLLER(MyPI, "my_pi")
+BATHSIM_CONTROLLER(MyPI, "my_pi", "Plain PI, as simple as possible")
 ```
 
 `Context` has the same fields as in Python: `t`, `dt`, `setpoint`, `measured`, `readings`, `setpoint_at(t)` and `setpoint_rate`. Two parts are not shown: an optional list of telemetry values, and a "log scale" flag for parameters. `ctx.signals` is left out until a scenario can fill it (Stage 4, tote air).
@@ -163,9 +165,9 @@ name = "my_pi"
 file = "../../controllers/my_pi.cpp"     # .cpp instead of .py
 ```
 
-**Python compiles the file when needed [S3b-D5]:** on the first run, and after an edit. Compiled copies go into a cache folder that git ignores. Compiler errors arrive like any other problem with a controller file, with the file and line number.
+**Python compiles the file when needed [S3b-D5]:** on the first run, and after an edit. Compiled copies go into a cache folder outside the project. Compiler errors arrive like any other problem with a controller file, with the file and line number.
 
-Each version gets its own file name. Windows doesn't allow a loaded library to be overwritten, and Linux would keep using the old one.
+Each version gets its own file name, because Linux would otherwise keep using the version it loaded first.
 
 ### 5.3 Every combination works
 
@@ -193,15 +195,23 @@ I'd accept this, because isolating controllers in a separate process would cost 
 
 ---
 
-## 6. Windows and Linux
+## 6. Linux and WSL now, Windows in Stage 3d
 
-**Compiler on Windows: Microsoft's Visual Studio Build Tools [S3b-D8].** Python for Windows is built with it, so it is the best-tested choice for Python extensions. It is a separate, one-time download of several GB, and includes the C++ compiler without the Visual Studio editor. MinGW is smaller and nanobind lists it as supported, but mixing it with Microsoft-built Python is a more common source of odd problems.
+**Stage 3b supports Linux and WSL,** with `g++`. Nothing else has to be installed by hand: `uv` downloads CMake if it's missing.
+
+**Native Windows is Stage 3d [S3b-D8],** once the Linux version is stable. To keep that step small:
+
+- the code is standard C++17, built with CMake;
+- the two things that differ on Windows, exporting and loading a controller library, are each in one place;
+- no untested Windows code is written now.
+
+Stage 3d chooses the Windows compiler (I'd recommend Microsoft's Visual Studio Build Tools, which Python for Windows is built with), adds a Windows CI job, and repeats the comparison tests there.
 
 **nanobind connects C++ to Python [S3b-D9].** It compiles faster (§2), and is made by the author of pybind11 as its smaller successor. pybind11 is older and has more examples online. Our binding file is small, so switching later would be easy.
 
-**CI builds and tests on both systems** for every pull request. Compiler warnings count as errors, and options that trade accuracy for speed (`-ffast-math`) stay off.
+**CI builds and tests twice** for every pull request: once without the engine and once with it. Compiler warnings count as errors, and options that trade accuracy for speed (`-ffast-math`) stay off.
 
-**Windows and WSL need separate clones.** `uv` keeps installed packages in `.venv` inside the project folder, and Windows and Linux can't share one. A clone inside WSL's own file system avoids that.
+**Windows and WSL need separate clones.** `uv` keeps installed packages in `.venv` inside the project folder, and Windows and Linux can't share one. A clone inside WSL's own file system avoids that, and is faster too.
 
 ---
 
@@ -214,7 +224,7 @@ If a reading does land exactly on a rounding edge, the engines could differ by o
 | Test | What it proves |
 |---|---|
 | All existing tests pass after splitting `run_closed_loop` | The Python reference hasn't changed |
-| Five reference scenarios on both engines, on Windows and Linux | The engines agree, block by block |
+| Five reference scenarios on both engines | The engines agree, block by block |
 | Scenario 2 again, with sensor noise | Noise is identical too |
 | About 100 short scenarios with random blocks and parameters | Agreement isn't limited to five hand-picked cases |
 | Each built-in controller: Python and C++ versions, same inputs | The two versions are the same controller |
@@ -229,20 +239,22 @@ If a reading does land exactly on a rounding edge, the engines could differ by o
 
 ## 8. Milestones
 
-One pull request each, as before **[S3b-D11]**. The riskiest unknown, Windows, comes first.
+One pull request each, as before **[S3b-D11]**. They are stacked, so each builds on the one before, and they should be merged in order.
 
 | # | Contents | What you can try afterwards |
 |---|---|---|
-| M1 | `cpp/` package with almost nothing in it, a toy controller library loaded at run time, CI on Windows and Linux, setup guide | Install the compiler and see it build on your PC |
+| M1 | `cpp/` package with almost nothing in it, the controller header, a test controller loaded at run time, CI | See it build in WSL |
 | M2 | Split `run_closed_loop`. C++ loop, models, solvers, sensor, heater. `sim.engine`. Comparison tests. Controllers still in Python | Run your existing scenarios about 10 times faster |
-| M3 | `controller.hpp`, the three built-in controllers in C++, automatic compiling of `.cpp` files, `my_pi.cpp` | Write a C++ controller, and run 3 days in a fraction of a second |
+| M3 | The three built-in controllers in C++, automatic compiling of `.cpp` files, `my_pi.cpp` | Write a C++ controller, and run 3 days in a fraction of a second |
 | M4 | Random-scenario tests, benchmark, the `checked` option, docs (`docs/cpp-engine.md`) | Read how it works |
 
-**Not in Stage 3b:** any window (3c), several runs at once (5), your own models in C++ outside the engine folder, a C++ open-loop runner, changes to the firmware (8).
+**Not in Stage 3b:** native Windows (3d), any window (3c), several runs at once (5), your own models in C++ outside the engine folder, a C++ open-loop runner, changes to the firmware (8).
 
 ---
 
 ## 9. Decisions
+
+All approved by Tommy on 25 Dec 2026, with S3b-D8 changed.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -253,12 +265,10 @@ One pull request each, as before **[S3b-D11]**. The riskiest unknown, Windows, c
 | S3b-D5 | Who compiles it? | Python, automatically, when the file is new or edited |
 | S3b-D6 | Keep the Python versions of the built-in controllers? | Yes, as the reference. New controllers need only one language |
 | S3b-D7 | Number type? (was D-3b.3) | `double` everywhere, the board included |
-| S3b-D8 | Windows compiler? (was D-3b.2) | Visual Studio Build Tools |
+| S3b-D8 | Windows compiler? (was D-3b.2) | Moved to Stage 3d by Tommy. Linux and WSL with `g++` first |
 | S3b-D9 | Library connecting C++ to Python? (was D-3b.1) | nanobind |
 | S3b-D10 | How closely must the engines agree? | 1e-9 °C, with identical DS18B20 readings |
 | S3b-D11 | One pull request per milestone? | Yes |
-
-**One question for you:** do you already have Visual Studio or its Build Tools on your PC, with the "Desktop development with C++" part? If so, there is nothing to install for M1.
 
 ---
 
@@ -267,4 +277,3 @@ One pull request each, as before **[S3b-D11]**. The riskiest unknown, Windows, c
 - nanobind: [supported compilers and compile times](https://nanobind.readthedocs.io/)
 - Espressif: [which ESP32 chips have floating-point hardware](https://developer.espressif.com/blog/2025/10/cores_with_fpu/) (all of it is single precision)
 - PlatformIO on ESP32: [switching to C++17](https://techoverflow.net/2023/09/07/how-to-use-c17-c23-with-platformio-using-esp32-arduino)
-- Microsoft: [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools)
