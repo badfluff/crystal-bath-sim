@@ -14,7 +14,7 @@ File layout (only ``controller`` and ``setpoint`` have no defaults)::
     [controller]
     name = "firmware_pid"
     param_set = ""                      # optional
-    file = ""                           # your own .py file, relative to this TOML file
+    file = ""                           # your own .cpp file, relative to this TOML file
     [controller.params]
     Kp = 0.05
 

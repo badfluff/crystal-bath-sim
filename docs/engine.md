@@ -69,7 +69,7 @@ The simulator was first written in Python. The C++ engine gave exactly the same 
 
 **If you change the physics on purpose,** the saved results no longer fit. Make them again with `uv run python tests/reference_runs.py`. From then on they only guard against accidental changes, and the physics tests and SciPy show whether the change is right.
 
-The compiler may not merge a multiplication and an addition into one step (`-ffp-contract=off`), so that results depend less on the computer. Another processor can still differ in the last digit. Such a difference stays tiny, unless it moves a temperature across a rounding edge of the sensor.
+The compiler may not merge a multiplication and an addition into one step (`-ffp-contract=off`, and `/fp:precise` on Windows), so that results depend less on the computer. Another processor can still differ in the last digit. Such a difference stays tiny, unless it moves a temperature across a rounding edge of the sensor.
 
 ## How fast it is
 

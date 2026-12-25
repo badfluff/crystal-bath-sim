@@ -415,6 +415,8 @@ Compiling only the solver step gave 1.7x, because most of the remaining time is 
 
 > **Addendum to Stage 3d (25 Dec 2026).** With the Python engine gone, nothing runs on native Windows until this stage. If the tuning window works badly from WSL, this stage moves ahead.
 
+> **Second addendum to Stage 3d (25 Dec 2026).** Tommy's decision: 3d comes before 3c, and 3c is on hold, because he would rather build the real UI separately than a minimal window first. Decision D-3b.2: Microsoft's compiler (Visual Studio Build Tools). The checked mode for controllers (`BATHSIM_CHECKED=1`) stays Linux and WSL only.
+
 ### Stage 4: Light calibration (measure the easy things, fit what's identifiable)
 Runs in parallel with Stage 3. `load_log`, `empirical_fopdt`/`empirical_sopdt` and the golden replays already exist from Stage 1. Per §3a, the aim is "plausible and anchored", not "every parameter pinned".
 - **Measure, don't fit:** water mass (weigh it), real heater power (plug-in power meter; line voltage shifts it a few %), and `k_evap` (weigh the covered beaker before and after a long hold: `k_evap = (grams lost × 2400 J/g ÷ seconds) ÷ mean Δp`). These go into `docs/experiments/test-plan.md` (Test 0 and Test 2).
@@ -506,10 +508,9 @@ Built only on `bathsim.api` + `Session`:
 - **[D-6.1]** Averaged heater input by default, exact PWM as an option, plus the comparison study (recommended)?
 - **[D-7.1]** Docstring style (NumPy recommended).
 - **[D-E1], [D-E2], [D-E3]** ensemble tolerance, size and sampling ranges (Stage 5).
-- **[D-3b.2]** Windows compiler (Stage 3d).
 - **[D-1.1], [D-7.2]** can wait until their stages.
 
 ## 10. Next steps
 1. Stages 0 to 3 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6; [stage-2-plan.md](stage-2-plan.md), PRs 9–13; [stage-3-plan.md](stage-3-plan.md), PRs 15–19).
-2. The C++ engine (3b) is built, for Linux and WSL, and has replaced the Python one. Next: the tuning window (3c). Native Windows (3d) follows once the engine has proven stable.
+2. The C++ engine (3b) is built, for Linux and WSL, and has replaced the Python one. Native Windows (3d) is built too. The tuning window (3c) is on hold.
 3. In parallel on the hardware: Tests 0–2 from `docs/experiments/test-plan.md`, including weighing the beaker and measuring heater watts. Add a tote-air sensor if possible.

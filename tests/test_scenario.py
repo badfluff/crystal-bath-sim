@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import numpy as np
@@ -181,7 +182,7 @@ def test_controller_file_mistakes(tmp_path):
     assert "can't read" in issue(tmp_path / "missing.cpp")
     assert "in a .cpp file" in issue(tmp_path / "old.py")
     (tmp_path / "broken.cpp").write_text("int x = ;")
-    assert "broken.cpp:1:" in issue(tmp_path / "broken.cpp")
+    assert re.search(r"broken\.cpp[:(]1\b", issue(tmp_path / "broken.cpp"))
     (tmp_path / "empty.cpp").write_text("int x = 1;")
     assert "BATHSIM_CONTROLLER" in issue(tmp_path / "empty.cpp")
     assert "built-in controller" in issue(write_controller(tmp_path / "c.cpp", "bang_bang"))

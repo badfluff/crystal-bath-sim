@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 import pytest
-from helpers import write_level
+from helpers import ROOT, write_level
 
 from bathsim import api
 from bathsim.core.scenario import Scenario
@@ -293,4 +293,6 @@ def test_reload_needs_a_file(s):
 def test_saving_keeps_the_controller_findable(s, tmp_path):
     s.choose_controller("mine", file=write(tmp_path / "mine.cpp", value=0.5))
     saved = api.load_scenario(s.save(tmp_path / "out" / "tuned.toml"))
-    assert saved.controller.file == "../mine.cpp" and api.validate(saved) == []
+    assert saved.controller_path().samefile(tmp_path / "mine.cpp") and api.validate(saved) == []
+    if tmp_path.drive == ROOT.drive:  # there is no relative path to another drive on Windows
+        assert saved.controller.file == "../mine.cpp"

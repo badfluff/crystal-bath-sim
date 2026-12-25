@@ -8,8 +8,7 @@ the goal of slow, smooth cooling ramps (0.5 to 1 °C/h) for growing single cryst
 
 **Status:** the backend is done and ready for a front end. A scenario file describes a whole
 multi-day recipe, each run is scored on how smoothly it cooled, and `Session` gives a front end
-undo and background runs. A 3-day recipe takes about 0.1 s. Next is a window for tuning
-controllers live.
+undo and background runs. A 3-day recipe takes about 0.1 s. It runs on Linux, WSL and Windows.
 
 The simulation itself is a C++ engine, in `engine/`. The Python package in `src/bathsim/` sets up
 runs, scores them and shows them.
@@ -61,8 +60,8 @@ tr["T_probe"], tr["T_plate"], tr["T_tote"]
 
 ## Development
 
-Requires Linux or WSL, [uv](https://docs.astral.sh/uv/) and `g++` (`sudo apt install g++`). `uv sync` also builds the
-[C++ engine](engine/README.md).
+Requires [uv](https://docs.astral.sh/uv/) and a C++ compiler: `g++` on Linux and WSL, or Visual Studio
+Build Tools on Windows ([how to install](engine/README.md)). `uv sync` also builds the C++ engine.
 
 ```bash
 uv sync                 # create .venv with dev tools
