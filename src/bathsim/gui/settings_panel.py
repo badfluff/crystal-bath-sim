@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -160,12 +160,16 @@ class Section(QWidget):
 
 
 class SettingsPanel(QScrollArea):
+    #: The user wants to see a file in the editor.
+    open_code = Signal(object)
+
     def __init__(self, bench: Workbench) -> None:
         super().__init__()
         self.bench = bench
         self.rows: dict[str, Row] = {}
         self._shape: dict[str, tuple] = {}
         self._saved: dict[str, object] = {}
+        self._controller_shown: str | None = None
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -194,6 +198,15 @@ class SettingsPanel(QScrollArea):
         self.recipe = RecipeTable()
         self.recipe.edited.connect(lambda new: self._set("setpoint.segments", new))
         self.sections["Target"].body.layout().addWidget(self.recipe)
+        self.own_code = QPushButton()
+        self.own_code.setProperty("link", True)
+        self.own_code.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.own_code.clicked.connect(self._own_code)
+        line = QHBoxLayout()
+        line.setContentsMargins(6, 0, 0, 4)
+        line.addWidget(self.own_code)
+        line.addStretch(1)
+        self.sections["Controller"].body.layout().addLayout(line)
         note = QLabel("Click a name to set its slider's range.\n• differs from the saved file.")
         note.setProperty("dim", True)
         note.setContentsMargins(12, 8, 10, 8)
@@ -213,7 +226,16 @@ class SettingsPanel(QScrollArea):
     def refresh(self) -> None:
         settings = self.bench.session.settings
         values = {s.path: s.value for s in settings}
+        file = self.bench.session.scenario.controller.file
+        self.own_code.setText("Open in editor" if file else "Make a copy to edit…")
+        # While your controller doesn't compile, nobody knows its settings. Keep showing the old.
+        broken = bool(file) and not any(s.choices for s in settings if s.path == "controller.name")
+        keep = broken and file == self._controller_shown
+        if not keep:
+            self._controller_shown = file
         for title, names in GROUPS:
+            if keep and title == "Controller":
+                continue
             self._refresh_section(title, [s for s in settings if s.section in names], values)
         target = self.bench.session.scenario.setpoint
         self.recipe.setVisible(target.name == "recipe")
@@ -257,6 +279,8 @@ class SettingsPanel(QScrollArea):
     def _show_problems(self) -> None:
         issues = [i for i in self.bench.session.issues if i.severity == "error"]
         by_path = {i.path: i.message for i in issues}
+        if "controller.file" in by_path:  # shown at the name, and in full under Messages
+            by_path.setdefault("controller.name", by_path.pop("controller.file"))
         for path, row in self.rows.items():
             row.show_problem(by_path.pop(path, None))
         self.recipe.take_problems(by_path)
@@ -406,6 +430,29 @@ class SettingsPanel(QScrollArea):
             QMessageBox.warning(self, "Can't use this controller", str(exc))
             return
         self.bench.session.choose_controller(found.name, path)
+
+    def _own_code(self) -> None:
+        path = self.bench.session.scenario.controller_path()
+        if path is not None:
+            self.open_code.emit(path)
+        else:
+            self.ask_copy()
+
+    def ask_copy(self) -> None:
+        """Copy the built-in controller to a file, use that one, and open it."""
+        name = self.bench.session.scenario.controller.name
+        folder = self.bench.path.parent if self.bench.path else Path.cwd()
+        start = str(folder / f"my_{name}.cpp")
+        chosen, _ = QFileDialog.getSaveFileName(self, "Your copy", start, "C++ files (*.cpp)")
+        if not chosen:
+            return
+        path = Path(chosen).with_suffix(".cpp")
+        try:
+            self.bench.copy_controller(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Can't make a copy", str(exc))
+            return
+        self.open_code.emit(path)
 
     # ---- slider ranges -------------------------------------------------------------------
 
