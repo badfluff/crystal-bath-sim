@@ -13,9 +13,10 @@ find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module)
 find_package(nanobind CONFIG REQUIRED)
 
 # Everything except the Python bindings.
+file(GLOB models CONFIGURE_DEPENDS src/models/*.cpp)
 add_library(core STATIC
-  src/analysis.cpp src/controller_library.cpp src/loop.cpp src/models.cpp src/open_loop.cpp
-  src/solvers.cpp)
+  src/analysis.cpp src/controller_library.cpp src/heater.cpp src/loop.cpp src/models.cpp
+  src/open_loop.cpp src/sensor.cpp src/solvers.cpp ${models})
 set_target_properties(core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(core PUBLIC include src)
 target_link_libraries(core PUBLIC ${CMAKE_DL_LIBS})

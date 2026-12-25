@@ -1,5 +1,4 @@
 // Values over time: the target, the surroundings, and the delayed heater power.
-// The counterparts of core/setpoint.py and core/signals.py.
 #pragma once
 
 #include <algorithm>

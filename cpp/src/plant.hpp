@@ -18,8 +18,7 @@ struct PlantInput {
     ParamMap model_params;
     std::vector<double> x0;
     double u_before_W = 0;  // heater power before the start
-    std::string solver = "rk4";
-    double max_step_s = 1;
+    Solver solver;
     EnvSignal env;
 };
 
@@ -27,7 +26,7 @@ class Plant {
 public:
     explicit Plant(const PlantInput& in)
         : model_(make_model(in.model, in.model_params)),
-          solver_{solver_kind(in.solver), in.max_step_s},
+          solver_(in.solver),
           env_(in.env),
           delay_(model_->input_delay_s(), in.u_before_W) {
         if (in.x0.size() != model_->state_names().size()) {

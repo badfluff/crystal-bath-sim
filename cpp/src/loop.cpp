@@ -14,54 +14,6 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 // How many events pass between calls of `check`.
 constexpr long kCheckEvery = 2000;
 
-class Sensor {
-public:
-    explicit Sensor(const SensorSettings& s) : s_(s) {}
-
-    double sample_time(long k) const { return static_cast<double>(k) * s_.sample_period_s; }
-    double ready_time(long k) const { return sample_time(k) + s_.latency_s; }
-    Reading read(long k, double T) const {
-        if (s_.noise_std_C > 0) T += s_.noise_std_C * s_.noise.at(static_cast<std::size_t>(k));
-        const double step = s_.resolution_C;
-        if (step > 0) T = std::floor(T / step + 0.5) * step;
-        return {sample_time(k), ready_time(k), T};
-    }
-
-private:
-    const SensorSettings& s_;
-};
-
-struct PowerChange {
-    double t, watts;
-};
-
-// Heater power on [t0, t1) for one duty. The first entry is at t0. PWM periods run from `origin`.
-void heater_power(const HeaterSettings& h, double duty, double t0, double t1, double origin,
-                  std::vector<PowerChange>& out) {
-    out.clear();
-    if (!h.switching) {
-        out.push_back({t0, duty * h.P_rated_W});
-        return;
-    }
-    const auto change = [&](double t, double watts) {
-        if (t >= t1 - kTol) return;
-        if (t <= t0 + kTol) {
-            out.assign(1, {t0, watts});  // already in force when the interval starts
-        } else if (out.back().watts != watts) {
-            out.push_back({t, watts});
-        }
-    };
-    const auto period_index = [&](double t) {
-        return static_cast<long>(std::floor((t - origin + kTol) / h.period_s));
-    };
-    const double on_s = duty * h.period_s;
-    for (long k = period_index(t0), last = period_index(t1); k <= last; ++k) {
-        const double start = origin + static_cast<double>(k) * h.period_s;
-        change(start, on_s > 0 ? h.P_rated_W : 0.0);
-        if (on_s < h.period_s) change(start + on_s, 0.0);
-    }
-}
-
 [[noreturn]] void fail_bad_duty(const std::string& controller, double raw, double t) {
     char text[80];
     std::snprintf(text, sizeof text, " returned %g at t = %g s", raw, t);
@@ -72,7 +24,7 @@ void heater_power(const HeaterSettings& h, double duty, double t0, double t1, do
 
 RunOutput run_loop(const RunInput& in, Controller& controller, const Check& check) {
     Plant plant(in);
-    const Sensor sensor(in.sensor);
+    const Sensor sensor(in.sensor, in.noise);
     const int n_telemetry = controller.n_telemetry();
 
     RunOutput out;

@@ -1,7 +1,11 @@
-// Fixed-step solvers: the counterparts of solvers/fixed_step.py.
+// Fixed-step solvers.
+//
+// Euler is first order: halving the step halves the error. It is here for comparison.
+// RK4 is fourth order: halving the step cuts the error about 16 times. For a linear model it is
+// stable for steps up to about 2.8 times the fastest time constant.
 #pragma once
 
-#include <string>
+#include <vector>
 
 #include "models.hpp"
 
@@ -18,7 +22,10 @@ struct Solver {
     State advance(const Model& model, State x, double u_W, const Env& env, double span) const;
 };
 
-// Throws std::invalid_argument for an unknown name.
-SolverKind solver_kind(const std::string& name);
+struct SolverInfo : BlockInfo {
+    Solver (*make)(ParamReader&) = nullptr;
+};
+
+const std::vector<SolverInfo>& solvers();
 
 }  // namespace bathsim

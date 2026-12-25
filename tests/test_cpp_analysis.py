@@ -85,5 +85,5 @@ def test_model_input_is_checked():
     p = MODELS.get("empirical_sopdt")().Params()
     with pytest.raises(ValueError, match="wrong number of state values"):
         cpp_engine.model("empirical_sopdt", p).derivatives([1.0], 0.0, 20.0)
-    with pytest.raises(ValueError, match="no C\\+\\+ model named nope"):
+    with pytest.raises(ValueError, match="no model named nope"):
         engine.Model("nope", {})

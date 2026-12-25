@@ -8,14 +8,15 @@ from bathsim_engine._engine import (
     Model,
     OpenLoopInput,
     RunInput,
-    model_names,
+    catalog,
+    check_sensor,
     run_compiled,
     run_open_loop,
     run_python,
 )
 
 #: Raised whenever ``bathsim`` needs a newer engine. ``bathsim.cpp_engine`` expects the same number.
-VERSION = 3
+VERSION = 4
 
 #: Folder to give a compiler as ``-I``, for ``#include <bathsim/controller.hpp>``.
 INCLUDE_DIR = Path(__file__).parent / "include"
@@ -28,7 +29,8 @@ __all__ = [
     "Model",
     "OpenLoopInput",
     "RunInput",
-    "model_names",
+    "catalog",
+    "check_sensor",
     "run_compiled",
     "run_open_loop",
     "run_python",

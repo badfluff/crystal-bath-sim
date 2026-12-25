@@ -168,6 +168,73 @@ nb::dict run_known_power(const OpenLoopInput& in) {
     return d;
 }
 
+// ---- what the engine has ----------------------------------------------------------------------
+
+nb::dict described(const BlockInfo& block) {
+    nb::list params;
+    for (const Param& p : block.params) {
+        nb::dict d;
+        d["name"] = p.name;
+        d["doc"] = p.doc;
+        if (p.choices.empty()) {
+            d["default"] = p.value;
+            d["min"] = p.min;
+            d["max"] = p.max;
+            d["unit"] = p.unit;
+            d["log"] = p.scale == Scale::log;
+            d["source"] = p.source;
+        } else {
+            d["choices"] = p.choices;
+        }
+        params.append(d);
+    }
+    nb::dict out;
+    out["name"] = block.name;
+    out["description"] = block.description;
+    out["params"] = params;
+    return out;
+}
+
+nb::dict described(const ModelInfo& info) {
+    nb::dict out = described(static_cast<const BlockInfo&>(info));
+    ParamMap defaults;
+    for (const Param& p : info.params) defaults[p.name] = p.value;
+    const auto model = make_block(info, defaults);
+    out["family"] = info.family;
+    out["default_param_set"] = info.default_param_set;
+    out["state_names"] = model->state_names();
+    out["output_names"] = model->output_names();
+    return out;
+}
+
+template <class Info>
+nb::list described(const std::vector<Info>& all) {
+    nb::list out;
+    for (const Info& info : all) out.append(described(info));
+    return out;
+}
+
+nb::dict catalog() {
+    nb::dict out;
+    out["models"] = described(models());
+    out["solvers"] = described(solvers());
+    out["sensors"] = described(sensors());
+    out["heaters"] = described(heaters());
+    return out;
+}
+
+using Problems = std::vector<std::pair<std::string, std::string>>;
+
+// Broken rules that involve several parameters of a sensor: (parameter, message).
+Problems check_sensor(const std::string& name, const ParamMap& params) {
+    const SensorInfo& info = find_block(sensors(), name, "sensor");
+    Problems out;
+    if (info.check) {
+        for (const Problem& p : info.check(params)) out.emplace_back(p.param, p.message);
+    }
+    return out;
+}
+
 // ---- asking a model questions -----------------------------------------------------------------
 
 using Values = std::vector<double>;
@@ -232,11 +299,10 @@ NB_MODULE(_engine, m) {
              nb::kw_only(), nb::arg("name"), nb::arg("params"), nb::arg("x0"),
              nb::arg("u_before_W"))
         .def("set_solver",
-             [](PlantInput& in, std::string name, double max_step_s) {
-                 in.solver = std::move(name);
-                 in.max_step_s = max_step_s;
+             [](PlantInput& in, const std::string& name, const ParamMap& params) {
+                 in.solver = make_block(find_block(solvers(), name, "solver"), params);
              },
-             nb::kw_only(), nb::arg("name"), nb::arg("max_step_s"))
+             nb::kw_only(), nb::arg("name"), nb::arg("params"))
         .def("set_env",
              [](PlantInput& in, std::pair<double, bool> before, std::vector<double> times,
                 const std::vector<std::pair<double, bool>>& values) {
@@ -265,21 +331,19 @@ NB_MODULE(_engine, m) {
     nb::class_<RunInput, PlantInput>(m, "RunInput")
         .def(nb::init<>())
         .def("set_sensor",
-             [](RunInput& in, double sample_period_s, double latency_s, double resolution_C,
-                double noise_std_C, const Array& noise) {
-                 in.sensor = {sample_period_s, latency_s, resolution_C, noise_std_C,
-                              {noise.data(), noise.data() + noise.size()}};
+             [](RunInput& in, const std::string& name, const ParamMap& params,
+                const Array& noise) {
+                 in.sensor = make_block(find_block(sensors(), name, "sensor"), params);
+                 in.noise = {noise.data(), noise.data() + noise.size()};
              },
-             nb::kw_only(), nb::arg("sample_period_s"), nb::arg("latency_s"),
-             nb::arg("resolution_C"), nb::arg("noise_std_C"), nb::arg("noise"))
+             nb::kw_only(), nb::arg("name"), nb::arg("params"), nb::arg("noise"))
         .def("set_heater",
-             [](RunInput& in, bool switching, double P_rated_W, double period_s,
+             [](RunInput& in, const std::string& name, const ParamMap& params,
                 double duty_before) {
-                 in.heater = {switching, P_rated_W, period_s};
+                 in.heater = make_block(find_block(heaters(), name, "heater"), params);
                  in.duty_before = duty_before;
              },
-             nb::kw_only(), nb::arg("switching"), nb::arg("P_rated_W"), nb::arg("period_s"),
-             nb::arg("duty_before"))
+             nb::kw_only(), nb::arg("name"), nb::arg("params"), nb::arg("duty_before"))
         .def("set_target",
              [](RunInput& in, const std::vector<std::tuple<double, double, double>>& pieces) {
                  if (pieces.empty()) throw std::invalid_argument("the target has no pieces");
@@ -307,7 +371,8 @@ NB_MODULE(_engine, m) {
     m.def("run_compiled", &run_compiled, nb::arg("input"), nb::arg("library"), nb::arg("params"),
           nb::arg("check"));
     m.def("run_open_loop", &run_known_power, nb::arg("input"));
-    m.def("model_names", &model_names);
+    m.def("catalog", &catalog);
+    m.def("check_sensor", &check_sensor, nb::arg("name"), nb::arg("params"));
 
     nb::class_<ControllerLibrary>(m, "ControllerLibrary")
         .def(nb::init<const std::string&>(), nb::arg("path"))
