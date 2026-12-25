@@ -1,7 +1,13 @@
 # Crystal Bath Simulator: Plan and Roadmap
 
-*Draft 2.1, 23 Dec 2026 (draft 2: 21 Dec). Draft 1 is kept at `docs/plan/crystal-bath-simulator-roadmap-draft1.md`.*
+*Draft 2.2, 24 Dec 2026 (draft 2.1: 23 Dec, draft 2: 21 Dec). Draft 1 is kept at `docs/plan/crystal-bath-simulator-roadmap-draft1.md`.*
 *Items tagged **[D-x.y]** are still open for Tommy. Items tagged **[Decided]** are settled.*
+
+**What changed in draft 2.2** (24 Dec)
+- **`Session` moves from Stage 7 to Stage 3** (Tommy's decision), so the backend is ready for a front end before any GUI work starts.
+- **New Stage 3b: C++ engine.** Once Stage 3 is done, the calculation core is rewritten in C++ and checked against the Python version.
+- **New Stage 3c: tuning window.** A small PySide6 window with live sliders comes right after the engine.
+- Stages 5, 6, 7 and 8 shrink or change as a result. Each has an addendum.
 
 **What changed in draft 2.1** (Tommy's decision, 23 Dec)
 - New §3a, **modeling philosophy**: the goal is a robust controller, not a perfect simulator. The physics model's parameters are treated as **ranges**, and controllers are tuned against a **family of models** that all agree with the measured data.
@@ -25,9 +31,9 @@
 
 | # | Decision | Answer |
 |---|---|---|
-| O1 | Solver path | **[Decided]** Plain Python RK4 first, validated against SciPy, then faster methods later. Solvers must be swappable (§4). |
+| O1 | Solver path | **[Decided]** Plain Python RK4 first, validated against SciPy, then faster methods later. Solvers must be swappable (§4). *Draft 2.2: the faster method is a C++ engine (Stage 3b).* |
 | O2 | GUI | **[Decided]** PySide6, with pyqtgraph for plots. |
-| O3 | Firmware | **[Decided]** Arduino C++ stays. Controllers are written in Python for the simulator and translated to C++ by hand. |
+| O3 | Firmware | **[Decided]** Arduino C++ stays. Controllers are written in Python for the simulator and translated to C++ by hand. *Draft 2.2: from Stage 3b, controllers can also be written in C++ and shared with the firmware.* |
 | O4 | Tooling | **[Decided]** uv + TOML + pytest, in a **private GitHub repo**. |
 | Q1 | Enclosure | Beaker sits on the hot plate inside a **lidded plastic tote**, and the **beaker has a lid**. |
 | Q2 | Quality goal | **Smooth, reliable cooling rate** (for example, exactly 0.5 or 1.0 °C/h) with small ripple matters more than staying in a ±band. Treat this as a working assumption. |
@@ -241,7 +247,7 @@ The design has two layers:
 
 ### 5.2 Session facade (for the GUI)
 
-*Built in Stage 7. See the addendum there.*
+*Built in Stage 3. See the addendum there.*
 
 ```python
 s = Session(default_scenario())
@@ -303,7 +309,7 @@ Docstrings follow one style (**[D-7.1]** NumPy style recommended), and `mkdocs` 
 
 ## 8. Roadmap (updated stages)
 
-Each stage ends with something runnable **and** a doc. The backend comes first; the GUI is Stage 7.
+Each stage ends with something runnable **and** a doc. The backend comes first. A small tuning window is Stage 3c, and the full GUI is Stage 7.
 
 ### Stage 0: Skeleton
 Repo (private, on GitHub), `pyproject.toml`, uv, pytest, ruff, the package layout from §4.4, empty `docs/`. Move the `plan/` files into `docs/plan/`.
@@ -351,6 +357,42 @@ Repo (private, on GitHub), `pyproject.toml`, uv, pytest, ruff, the package layou
 
 > **Addendum to Stage 3 (24 Dec 2026).** The `constant`, `step` and `ramp` setpoints moved to Stage 2 (S2-D5). Stage 3 still adds hold, piecewise and function profiles, chained recipes, room-temperature profiles and all the metrics.
 
+> **Second addendum to Stage 3 (24 Dec 2026).** Stage 3 now also builds the `Session` object from §5.2, which S2-D6 had put in Stage 7. Tommy wants the backend complete and ready for a front end, not extended later. It covers the current scenario, latest and pinned results, undo and redo, background runs that can be cancelled, change notifications, and reloading a controller file on request. It is tested without a GUI. Watching files for changes stays with the front end.
+
+### Stage 3b: C++ engine
+*Added 24 Dec 2026.* The goal is a 3-day run in well under a second, so changing a constant updates the plot live.
+
+- **What moves to C++:** the event loop, solver, models, sensor, heater, target profiles and controllers. **What stays in Python:** scenario files, parameter descriptions, metrics, `Session`, log loading and fitting.
+- **The Python engine stays as the reference.** The same scenario runs on both engines, and the tests compare them. `bathsim.api` doesn't change. The engine is one more scenario setting, so any front end works with either. Features added after Stage 3b may exist only in C++; `validate()` then says so clearly.
+- **Built on its own branch, in a `cpp/` folder,** and merged once it matches. Two long-lived branches would drift apart, and the comparison tests need both engines together.
+- **Each controller is its own small library** (a DLL on Windows), loaded while the program runs. The engine and controllers share only a small header. Changing a controller recompiles one file and leaves the engine alone. Python controllers still work, more slowly.
+- **Controller files avoid Arduino-specific code,** so the firmware can use the same file.
+- **Runs on Windows and Linux, including WSL.** CMake builds it, the code is standard C++, and the few differences (exporting and loading controller libraries) stay in one place. CI builds and tests on both systems. Windows and Linux builds are separate files, so each needs its own build. Results are compared within a tolerance, because the last digits can differ between compilers.
+
+Prototype timings (cloud machine, 4-node model with the firmware PID):
+
+| Version | 2 h run | 3-day run |
+|---|---|---|
+| Python today | 0.87 s | 36 s |
+| C++ engine, Python controller | 0.04 s | 1.5 s |
+| C++ engine, C++ controller | 0.005 s | 0.17 s |
+
+Compiling only the solver step gave 1.7x, because most of the remaining time is the Python event loop. That is why the whole loop moves.
+
+| What changes | Rebuild |
+|---|---|
+| Constants, targets, starting conditions, time window, choice of model or controller | None |
+| Controller logic | That controller only: about 0.2 s in the prototype |
+| Model equations, solver, sensor or heater behavior | The changed engine file, then a relink: under 1 s in the prototype |
+| The functions Python can call on the engine | The binding file: about 8 s in the prototype |
+| The shared controller header | The engine and every controller |
+
+- **Done when:** both engines agree on every test scenario to a tolerance set in the stage plan, on both Windows and Linux, and a 3-day run with a C++ controller takes under 1 s on Tommy's PC.
+- **Decisions:** **[D-3b.1]** library connecting C++ to Python (pybind11 or nanobind). **[D-3b.2]** Windows compiler (the build tool is CMake). **[D-3b.3]** `double` in the simulator and `float` on the board, or the same type in both.
+
+### Stage 3c: Tuning window
+*Added 24 Dec 2026.* A small PySide6 + pyqtgraph window: one plot of temperature and target, and sliders for the controller's constants, made from `describe()`. Each change reruns the scenario through `Session`. Stage 7 grows it into the full GUI.
+
 ### Stage 4: Light calibration (measure the easy things, fit what's identifiable)
 Runs in parallel with Stage 3. `load_log`, `empirical_fopdt`/`empirical_sopdt` and the golden replays already exist from Stage 1. Per §3a, the aim is "plausible and anchored", not "every parameter pinned".
 - **Measure, don't fit:** water mass (weigh it), real heater power (plug-in power meter; line voltage shifts it a few %), and `k_evap` (weigh the covered beaker before and after a long hold: `k_evap = (grams lost × 2400 J/g ÷ seconds) ÷ mean Δp`). These go into `docs/experiments/test-plan.md` (Test 0 and Test 2).
@@ -371,6 +413,8 @@ Runs in parallel with Stage 3. `load_log`, `empirical_fopdt`/`empirical_sopdt` a
 - **Decisions:** **[D-E1]** acceptance tolerance (recommendation: 0.3 °C RMS on each logged run). **[D-E2]** ensemble size (recommendation: about 100 accepted members). **[D-E3]** sampling ranges: `Param` limits, or narrower plausible ranges written down per parameter (recommendation: narrower ranges where we have a physical argument, `Param` limits otherwise).
 - **Targets:** under 50 ms for a 2-hour window, under 1 s for a 3-day run.
 
+> **Addendum to Stage 5 (24 Dec 2026).** The speed work moves to Stage 3b, as a C++ engine in place of `numba_rk4`. `exact_zoh` is dropped unless a need appears. Stage 5 keeps `sweep()`, output decimation and the model-ensemble tool.
+
 ### Stage 6: Control design (the learning core)
 Order as in draft 1, now with the ramp-rate goal in focus:
 1. Bang-bang (with hysteresis), at steady state **and** on a 0.5 °C/h ramp.
@@ -385,6 +429,8 @@ Order as in draft 1, now with the ramp-rate goal in focus:
 - Linear analysis with python-control (Bode, margins) alongside the simulations. Comparing linear margins with ensemble spread is a good write-up topic.
 - **Deliverable:** `docs/control/` notes and a recommended controller plus constants for hardware, with a C++ translation checklist.
 
+> **Addendum to Stage 6 (24 Dec 2026).** Ideas can be sketched as Python controllers. Those worth tuning or sweeping are written in C++ (Stage 3b), which the firmware can then use directly.
+
 ### Stage 7: GUI (PySide6 + pyqtgraph)
 Built only on `bathsim.api` + `Session`:
 - Plot of temperature vs. target, with duty/heater state below and rate (°C/h) optional below that.
@@ -394,6 +440,8 @@ Built only on `bathsim.api` + `Session`:
 
 > **Addendum to Stage 7 (24 Dec 2026).** Stage 7 now also builds the `Session` object from §5.2 (S2-D6): the current scenario, latest and pinned results, undo history, background runs and change notifications. It also adds reloading controller files on save.
 
+> **Second addendum to Stage 7 (24 Dec 2026).** `Session` and controller reloading move to Stage 3, which replaces the addendum above. Stage 7 extends the Stage 3c window, and adds watching controller files and rebuilding C++ ones on save.
+
 ### Stage 8: Back to hardware
 - Translate the chosen controller to C++ in the firmware's existing structure (`PIDController.hpp`-style class).
 - **Equivalence test:** feed one recorded input sequence to both the Python controller and the C++ class (compiled natively on your PC with a small stub for `Arduino.h`, no ESP32 needed) and check that the outputs match.
@@ -402,6 +450,8 @@ Built only on `bathsim.api` + `Session`:
 
 > **Addendum to Stage 8 (24 Dec 2026).** The firmware must match the simulator's timing (S2-D1): choose one duty at the start of each PWM period, hold it for the whole period, and keep storing every sensor reading in between for the slope estimate. Tommy plans to make this change before the next hardware tests, so it may be done well before Stage 8.
 
+> **Second addendum to Stage 8 (24 Dec 2026).** A controller written in C++ for the simulator is used by the firmware as is, with no hand translation. The equivalence test then checks that it behaves the same on the board, mainly timing and number precision.
+
 ### Dependencies
 
 | Stage | Depends on | Size |
@@ -409,11 +459,13 @@ Built only on `bathsim.api` + `Session`:
 | 0 Skeleton | GitHub connected | small |
 | 1 Interfaces + theoretical model | 0, model spec | medium |
 | 2 Closed loop | 1 | medium |
-| 3 Profiles + metrics | 2 | small–medium |
+| 3 Profiles + metrics + `Session` | 2 | medium |
+| 3b C++ engine | 3 | medium |
+| 3c Tuning window | 3b | small |
 | 4 Light calibration | 1, new test data (parallel with 3) | small–medium |
-| 5 Speed + sweeps + model ensemble | 2–4 | medium |
+| 5 Sweeps + model ensemble | 3b, 4 | small–medium |
 | 6 Control design | 3–5 | open-ended |
-| 7 GUI | 3, 5 | medium–large |
+| 7 GUI | 3c, 5 | medium |
 | 8 Hardware | 6 | medium |
 
 ---
@@ -429,9 +481,10 @@ Built only on `bathsim.api` + `Session`:
 - **[D-6.1]** Averaged heater input by default, exact PWM as an option, plus the comparison study (recommended)?
 - **[D-7.1]** Docstring style (NumPy recommended).
 - **[D-E1], [D-E2], [D-E3]** ensemble tolerance, size and sampling ranges (Stage 5).
+- **[D-3b.1], [D-3b.2], [D-3b.3]** C++ binding library, Windows compiler, number type (Stage 3b).
 - **[D-1.1], [D-3.1], [D-3.2], [D-7.2]** can wait until their stages.
 
 ## 10. Next steps
 1. Stages 0 to 2 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6; [stage-2-plan.md](stage-2-plan.md), PRs 9–13).
-2. Next build step: Stage 3, profiles and metrics.
+2. Next build step: Stage 3 (profiles, metrics and `Session`), then the C++ engine (3b) and the tuning window (3c).
 3. In parallel on the hardware: Tests 0–2 from `docs/experiments/test-plan.md`, including weighing the beaker and measuring heater watts. Add a tote-air sensor if possible.
