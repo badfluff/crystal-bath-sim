@@ -6,7 +6,7 @@ from PySide6.QtTest import QTest
 
 from bathsim import api
 from bathsim.gui import segments as seg
-from gui.waiting import settle
+from gui.waiting import pump, settle
 
 STEP = {"kind": "step", "to_C": 55, "duration_h": 4}
 RAMP = {"kind": "ramp", "to_C": 45, "rate_C_per_h": 0.25}
@@ -86,7 +86,7 @@ def test_the_table_edits_the_scenario(window):
 def test_a_bad_value_in_the_table_turns_red(window):
     table = window.settings.recipe
     table.edit_value(1, "rate_C_per_h", -1)
-    QTest.qWait(40)
+    pump(window)
     assert table.rows[1].boxes["rate_C_per_h"].property("bad")
     assert window.settings.problems.isHidden()
     window.undo_action.trigger()

@@ -149,9 +149,14 @@ class Workbench(QObject):
         return any(line.lstrip().startswith("#") or " #" in line for line in lines)
 
     @property
+    def updating(self) -> bool:
+        """Whether a change is still on its way to the panels."""
+        return self._soon.isActive()
+
+    @property
     def busy(self) -> bool:
         """Whether a change is still on its way to the panels, or a run is going."""
-        return self._soon.isActive() or self.session.running
+        return self.updating or self.session.running
 
     # ---- running -------------------------------------------------------------------------
 
