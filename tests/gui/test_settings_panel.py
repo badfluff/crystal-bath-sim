@@ -9,15 +9,10 @@ from PySide6.QtWidgets import QLabel, QMessageBox
 from bathsim import api
 from bathsim.gui.settings_panel import label_of
 from bathsim.gui.widgets import Slider
-from gui.waiting import settle, until
+from gui.waiting import pump, settle, until
 
 KI = "controller.params.Ki"
 Button = QMessageBox.StandardButton
-
-
-def pump():
-    """Let the window take in a change."""
-    QTest.qWait(40)
 
 
 def slider(window, path):
@@ -35,7 +30,7 @@ def type_in(window, path, text):
     QTest.keyClick(field, Qt.Key.Key_Delete)
     QTest.keyClicks(field, text)
     QTest.keyClick(field, Qt.Key.Key_Return)
-    pump()
+    pump(window)
 
 
 @pytest.fixture
@@ -64,7 +59,7 @@ def test_a_slider_drag_runs_and_is_one_undo_step(window):
     handle.setSliderDown(True)
     for position in (6, 9, 12):
         handle.setValue(position)
-        pump()
+        pump(window)
     handle.setSliderDown(False)
     settle(window)
     session = window.bench.session
@@ -74,7 +69,7 @@ def test_a_slider_drag_runs_and_is_one_undo_step(window):
     assert window.settings.rows[KI].label.text().startswith("•")
     assert "(edited)" in window.windowTitle()
     window.undo_action.trigger()
-    pump()
+    pump(window)
     assert session.scenario.controller.params["Ki"] == 0.00002 and not session.can_undo
     assert handle.value() == 4 and "(edited)" not in window.windowTitle()
 
@@ -138,7 +133,7 @@ def test_switching_blocks_rebuilds_the_rows(window):
         ("solver.name", "euler"),
     ):
         panel._choose(path, value)
-        pump()
+        pump(window)
         assert window.bench.session.issues == [], path
     settle(window)
     assert "setpoint.T_C" in panel.rows and KI not in panel.rows
@@ -222,7 +217,7 @@ def test_undo_belongs_to_the_window_once_typing_is_done(window):
     window.activateWindow()
     field.setFocus()
     QTest.keyClick(field, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
-    pump()
+    pump(window)
     assert window.bench.session.scenario.controller.params["Ki"] == 0.00002
     until(lambda: field.text() == "0.00002")
 
@@ -238,6 +233,6 @@ def test_labels_drop_the_unit():
 
 def test_problems_without_a_row_are_written_out(window):
     window.bench.session.set_value("setpoint.segments", [])
-    pump()
+    pump(window)
     label: QLabel = window.settings.problems
     assert not label.isHidden() and "setpoint.segments" in label.text()
