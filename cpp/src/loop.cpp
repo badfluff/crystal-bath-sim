@@ -14,55 +14,6 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 // How many events pass between calls of `check`.
 constexpr long kCheckEvery = 2000;
 
-// Model, solver, delay line and surroundings, advanced together.
-class Plant {
-public:
-    explicit Plant(const RunInput& in)
-        : model_(make_model(in.model, in.model_params)),
-          solver_{solver_kind(in.solver), in.max_step_s},
-          env_(in.env),
-          delay_(model_->input_delay_s(), in.u_before_W) {
-        if (static_cast<int>(in.x0.size()) != model_->n_states()) {
-            throw std::invalid_argument("wrong number of starting values for " + in.model);
-        }
-        std::copy(in.x0.begin(), in.x0.end(), x_.begin());
-    }
-
-    // Solvers must never step across a jump, so time is split at every change on the way.
-    void advance_to(double t) {
-        if (t - t_ <= kTol) return;
-        edges_.assign({t_, t});
-        delay_.add_changes(t_, t, edges_);
-        env_.add_changes(t_, t, edges_);
-        std::sort(edges_.begin(), edges_.end());
-        edges_.erase(std::unique(edges_.begin(), edges_.end()), edges_.end());
-        for (std::size_t i = 0; i + 1 < edges_.size(); ++i) {
-            const double a = edges_[i], b = edges_[i + 1];
-            const double middle = 0.5 * (a + b);  // safely away from both jumps
-            x_ = solver_.advance(*model_, x_, delay_.at(middle), env_.at(middle), b - a);
-        }
-        t_ = t;
-        delay_.prune(t);
-    }
-
-    void set_power(double t, double watts) { delay_.push(t, watts); }
-    double power_at(double t) const { return delay_.at(t); }
-    const Env& env() const { return env_.at(t_ + kTol); }
-    double T_probe() const { return model_->T_probe(x_, env()); }
-    const State& state() const { return x_; }
-    const Model& model() const { return *model_; }
-    double time() const { return t_; }
-
-private:
-    std::unique_ptr<Model> model_;
-    Solver solver_;
-    const EnvSignal& env_;
-    DelayLine delay_;
-    State x_{};
-    double t_ = 0;
-    std::vector<double> edges_;
-};
-
 class Sensor {
 public:
     explicit Sensor(const SensorSettings& s) : s_(s) {}
@@ -122,18 +73,11 @@ void heater_power(const HeaterSettings& h, double duty, double t0, double t1, do
 RunOutput run_loop(const RunInput& in, Controller& controller, const Check& check) {
     Plant plant(in);
     const Sensor sensor(in.sensor);
-    const Model& model = plant.model();
     const int n_telemetry = controller.n_telemetry();
 
     RunOutput out;
-    out.n_states = model.n_states();
-    out.output_names = model.output_names();
-    out.n_outputs = static_cast<int>(out.output_names.size());
     out.n_decision_columns = 5 + n_telemetry;
-    const auto n_records = static_cast<std::size_t>(in.n_records);
-    out.states.reserve(n_records * static_cast<std::size_t>(out.n_states));
-    out.outputs.reserve(n_records * static_cast<std::size_t>(out.n_outputs));
-    out.applied.reserve(n_records * 2);
+    out.plant.reserve(plant.model(), static_cast<std::size_t>(in.n_records));
     out.power = {0.0, in.u_before_W};
 
     controller.reset(in.duty_before);
@@ -180,15 +124,6 @@ RunOutput run_loop(const RunInput& in, Controller& controller, const Check& chec
         out.decisions.insert(out.decisions.end(), telemetry.begin(), telemetry.end());
     };
 
-    const auto record = [&](double now) {
-        const State& x = plant.state();
-        out.states.insert(out.states.end(), x.begin(), x.begin() + out.n_states);
-        double values[kMaxOutputs];
-        model.outputs(x, plant.env(), values);
-        out.outputs.insert(out.outputs.end(), values, values + out.n_outputs);
-        out.applied.insert(out.applied.end(), {plant.power_at(now), plant.env().T_room});
-    };
-
     long k_sample = 0, k_decide = 0, k_record = 0;
     double t_decide = origin;
     for (long n_events = 0; k_record < in.n_records; ++n_events) {
@@ -221,7 +156,7 @@ RunOutput run_loop(const RunInput& in, Controller& controller, const Check& chec
             if (t_decide <= now) t_decide = kInf;  // reached the end: no more decisions
         }
         if (t_record <= now) {
-            record(now);
+            out.plant.add(plant);
             ++k_record;
         }
     }

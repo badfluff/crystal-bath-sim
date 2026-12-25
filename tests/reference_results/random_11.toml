@@ -1,0 +1,59 @@
+[model]
+name = "empirical_fopdt"
+
+[model.params]
+K_K_per_W = 1.8376929606088876
+tau1_s = 6842.338989439677
+theta_s = 121.9098291071556
+
+[controller]
+name = "bang_bang"
+
+[controller.params]
+hysteresis_C = 0.6266300692041259
+
+[setpoint]
+kind = "points"
+t_h = [
+    0.0,
+    0.03521028807709842,
+    0.06488697469964899,
+    0.46410551148018475,
+    0.47416422664588753,
+]
+T_C = [
+    29.512523145725112,
+    28.688478688360068,
+    32.588907818182285,
+    31.882833755773238,
+    30.9349641320573,
+]
+
+[room]
+kind = "day_night"
+mean_C = 23.16736435969658
+swing_C = 5.490752688700264
+
+[sensor]
+name = "ideal"
+sample_period_s = 0.94389123381826
+
+[actuator]
+name = "averaged"
+period_s = 29.433135087129973
+P_rated_W = 121.57831146551571
+
+[solver]
+name = "euler"
+max_step_s = 1.5541491513854855
+
+[initial]
+mode = "steady"
+T_probe = 30.860670251158336
+
+[sim]
+t_end_s = 829.9122825906721
+record_dt_s = 11.954427487796156
+decide_on = "reading"
+seed = 11
+engine = "auto"

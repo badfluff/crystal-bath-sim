@@ -1,0 +1,78 @@
+[model]
+name = "theoretical_3node"
+
+[model.params]
+V_water_L = 1.5737516320129123
+rho_liquid_kg_per_L = 1.6
+c_liquid_J_per_kgK = 2558.9672815225167
+C_beaker_J_per_K = 295.17074705984174
+C_plate_J_per_K = 303.27590519789595
+R_plate_water_K_per_W = 0.7027723896580754
+tau_probe_s = 6.840761643367789
+P_stir_W = 3.263634507546922
+k_evap_W_per_kPa = 0.015290501562282007
+rh_surround = 1.0
+eps = 0.9225284661893115
+A_rad_m2 = 0.03674657718771957
+radiation = "explicit"
+R_plate_room_K_per_W = 3.474228136712048
+R_water_room_K_per_W = 1.5883500678699212
+
+[controller]
+name = "firmware_pid"
+
+[controller.params]
+Kp = 0.06405120187242368
+Ki = 0.0001858080029707602
+Kd_rising = 10.603301497235226
+Kd_falling = 8.349654994225963
+deriv_window_s = 34.47852702430901
+integral_band_C = 2.1568541354389086
+
+[setpoint]
+kind = "points"
+t_h = [
+    0.0,
+    0.169107656235788,
+    0.2878802739722568,
+    0.37665093235423847,
+    0.41266645319239914,
+]
+T_C = [
+    40.66175932563523,
+    40.586004819060435,
+    41.25879554769828,
+    42.062217921571744,
+    43.659744261895916,
+]
+
+[room]
+kind = "day_night"
+mean_C = 23.375637600610617
+swing_C = 7.760319470104765
+
+[sensor]
+name = "ds18b20"
+sample_period_s = 1.2928774990717176
+conversion_s = 0.8908397607486089
+resolution_C = 0.0625
+noise_std_C = 0.05
+
+[actuator]
+name = "averaged"
+period_s = 10.383612584462234
+P_rated_W = 101.99905839531331
+
+[solver]
+name = "euler"
+max_step_s = 1.47965428273863
+
+[initial]
+mode = "rest"
+
+[sim]
+t_end_s = 956.7965365332004
+record_dt_s = 11.612086521089493
+decide_on = "reading"
+seed = 10
+engine = "auto"

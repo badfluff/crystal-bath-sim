@@ -1,6 +1,7 @@
 // The bath models: the counterparts of bathsim/models/*.py, with the same names and equations.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <memory>
@@ -20,7 +21,14 @@ using State = std::array<double, kMaxStates>;
 class Model {
 public:
     virtual ~Model() = default;
-    virtual int n_states() const = 0;
+    virtual const std::vector<std::string>& state_names() const = 0;
+    int n_states() const { return static_cast<int>(state_names().size()); }
+    // The state after a long time with the heater off.
+    virtual State rest(double T_room) const {
+        State x{};
+        std::fill_n(x.begin(), state_names().size(), T_room);
+        return x;
+    }
     // Dead time between the heater and the model.
     virtual double input_delay_s() const { return 0.0; }
     virtual State derivatives(const State& x, double u_W, const Env& env) const = 0;

@@ -6,14 +6,18 @@
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
+#include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <tuple>
 
+#include "analysis.hpp"
 #include "controller_library.hpp"
 #include "loop.hpp"
+#include "open_loop.hpp"
 
 namespace nb = nanobind;
 using namespace bathsim;
@@ -113,6 +117,17 @@ private:
     std::string name_;
 };
 
+void add_plant(nb::dict& d, PlantRecord&& r) {
+    const int n = static_cast<int>(r.applied.size() / 2);
+    const auto columns = [n](const std::vector<double>& v) {
+        return n ? static_cast<int>(v.size()) / n : 0;
+    };
+    const int n_states = columns(r.states), n_outputs = columns(r.outputs);
+    d["states"] = table(std::move(r.states), n_states);
+    d["outputs"] = table(std::move(r.outputs), n_outputs);
+    d["applied"] = table(std::move(r.applied), 2);
+}
+
 nb::dict run(const RunInput& in, Controller& controller, const nb::callable& check) {
     RunOutput out;
     {
@@ -123,13 +138,10 @@ nb::dict run(const RunInput& in, Controller& controller, const nb::callable& che
         });
     }
     nb::dict d;
-    d["states"] = table(std::move(out.states), out.n_states);
-    d["outputs"] = table(std::move(out.outputs), out.n_outputs);
-    d["applied"] = table(std::move(out.applied), 2);
+    add_plant(d, std::move(out.plant));
     d["decisions"] = table(std::move(out.decisions), out.n_decision_columns);
     d["readings"] = table(std::move(out.readings), 3);
     d["power"] = table(std::move(out.power), 2);
-    d["output_names"] = out.output_names;
     return d;
 }
 
@@ -145,43 +157,88 @@ nb::dict run_compiled(const RunInput& in, const ControllerLibrary& library,
     return run(in, controller, check);
 }
 
+nb::dict run_known_power(const OpenLoopInput& in) {
+    PlantRecord out;
+    {
+        nb::gil_scoped_release release;
+        out = run_open_loop(in);
+    }
+    nb::dict d;
+    add_plant(d, std::move(out));
+    return d;
+}
+
+// ---- asking a model questions -----------------------------------------------------------------
+
+using Values = std::vector<double>;
+
+State state_from(const Model& m, const Values& x) {
+    if (x.size() != m.state_names().size()) {
+        throw std::invalid_argument("wrong number of state values");
+    }
+    State out{};
+    std::copy(x.begin(), x.end(), out.begin());
+    return out;
+}
+
+Values values_of(const Model& m, const State& x) { return {x.begin(), x.begin() + m.n_states()}; }
+
 }  // namespace
 
 NB_MODULE(_engine, m) {
-    nb::class_<RunInput>(m, "RunInput")
-        .def(nb::init<>())
+    nb::class_<Model>(m, "Model")
+        .def(nb::new_(&make_model), nb::arg("name"), nb::arg("params"))
+        .def_prop_ro("state_names", &Model::state_names)
+        .def_prop_ro("output_names", &Model::output_names)
+        .def_prop_ro("input_delay_s", &Model::input_delay_s)
+        .def("rest", [](const Model& m, double T_room) { return values_of(m, m.rest(T_room)); },
+             nb::arg("T_room"))
+        .def("derivatives",
+             [](const Model& m, const Values& x, double u_W, double T_room, bool stirrer_on) {
+                 return values_of(m, m.derivatives(state_from(m, x), u_W, {T_room, stirrer_on}));
+             },
+             nb::arg("x"), nb::arg("u_W"), nb::arg("T_room"), nb::arg("stirrer_on") = true)
+        .def("outputs",
+             [](const Model& m, const Values& x, double T_room) {
+                 Values out(m.output_names().size());
+                 m.outputs(state_from(m, x), {T_room, true}, out.data());
+                 return out;
+             },
+             nb::arg("x"), nb::arg("T_room"))
+        .def("steady_state",
+             [](const Model& m, double T_probe, double T_room) {
+                 const SteadyState s = steady_state(m, T_probe, {T_room, true});
+                 return std::make_pair(values_of(m, s.x), s.u_W);
+             },
+             nb::arg("T_probe"), nb::arg("T_room"))
+        .def("linearize",
+             [](const Model& m, const Values& x, double T_room) {
+                 Linearized s = linearize(m, state_from(m, x), {T_room, true});
+                 const int n = m.n_states();
+                 return nb::make_tuple(table(std::move(s.A), n), table(std::move(s.B), 2),
+                                       table(std::move(s.C), n), table(std::move(s.D), 2));
+             },
+             nb::arg("x"), nb::arg("T_room"));
+
+    nb::class_<PlantInput>(m, "PlantInput")
         .def("set_model",
-             [](RunInput& in, std::string name, ParamMap params, std::vector<double> x0,
-                double u_before_W, double duty_before) {
+             [](PlantInput& in, std::string name, ParamMap params, std::vector<double> x0,
+                double u_before_W) {
                  in.model = std::move(name);
                  in.model_params = std::move(params);
                  in.x0 = std::move(x0);
                  in.u_before_W = u_before_W;
-                 in.duty_before = duty_before;
              },
              nb::kw_only(), nb::arg("name"), nb::arg("params"), nb::arg("x0"),
-             nb::arg("u_before_W"), nb::arg("duty_before"))
+             nb::arg("u_before_W"))
         .def("set_solver",
-             [](RunInput& in, std::string name, double max_step_s) {
+             [](PlantInput& in, std::string name, double max_step_s) {
                  in.solver = std::move(name);
                  in.max_step_s = max_step_s;
              },
              nb::kw_only(), nb::arg("name"), nb::arg("max_step_s"))
-        .def("set_sensor",
-             [](RunInput& in, double sample_period_s, double latency_s, double resolution_C,
-                double noise_std_C, const Array& noise) {
-                 in.sensor = {sample_period_s, latency_s, resolution_C, noise_std_C,
-                              {noise.data(), noise.data() + noise.size()}};
-             },
-             nb::kw_only(), nb::arg("sample_period_s"), nb::arg("latency_s"),
-             nb::arg("resolution_C"), nb::arg("noise_std_C"), nb::arg("noise"))
-        .def("set_heater",
-             [](RunInput& in, bool switching, double P_rated_W, double period_s) {
-                 in.heater = {switching, P_rated_W, period_s};
-             },
-             nb::kw_only(), nb::arg("switching"), nb::arg("P_rated_W"), nb::arg("period_s"))
         .def("set_env",
-             [](RunInput& in, std::pair<double, bool> before, std::vector<double> times,
+             [](PlantInput& in, std::pair<double, bool> before, std::vector<double> times,
                 const std::vector<std::pair<double, bool>>& values) {
                  if (times.size() != values.size()) {
                      throw std::invalid_argument("times and values differ in length");
@@ -191,7 +248,38 @@ NB_MODULE(_engine, m) {
                      in.env.values.push_back({T_room, stirrer_on});
                  }
              },
-             nb::kw_only(), nb::arg("before"), nb::arg("times"), nb::arg("values"))
+             nb::kw_only(), nb::arg("before"), nb::arg("times"), nb::arg("values"));
+
+    nb::class_<OpenLoopInput, PlantInput>(m, "OpenLoopInput")
+        .def(nb::init<>())
+        .def("set_power",
+             [](OpenLoopInput& in, std::vector<double> times, std::vector<double> watts) {
+                 in.power_t_s = std::move(times);
+                 in.power_W = std::move(watts);
+             },
+             nb::kw_only(), nb::arg("times"), nb::arg("watts"))
+        .def("set_record_times",
+             [](OpenLoopInput& in, std::vector<double> times) { in.record_t_s = std::move(times); },
+             nb::arg("times"));
+
+    nb::class_<RunInput, PlantInput>(m, "RunInput")
+        .def(nb::init<>())
+        .def("set_sensor",
+             [](RunInput& in, double sample_period_s, double latency_s, double resolution_C,
+                double noise_std_C, const Array& noise) {
+                 in.sensor = {sample_period_s, latency_s, resolution_C, noise_std_C,
+                              {noise.data(), noise.data() + noise.size()}};
+             },
+             nb::kw_only(), nb::arg("sample_period_s"), nb::arg("latency_s"),
+             nb::arg("resolution_C"), nb::arg("noise_std_C"), nb::arg("noise"))
+        .def("set_heater",
+             [](RunInput& in, bool switching, double P_rated_W, double period_s,
+                double duty_before) {
+                 in.heater = {switching, P_rated_W, period_s};
+                 in.duty_before = duty_before;
+             },
+             nb::kw_only(), nb::arg("switching"), nb::arg("P_rated_W"), nb::arg("period_s"),
+             nb::arg("duty_before"))
         .def("set_target",
              [](RunInput& in, const std::vector<std::tuple<double, double, double>>& pieces) {
                  if (pieces.empty()) throw std::invalid_argument("the target has no pieces");
@@ -218,6 +306,7 @@ NB_MODULE(_engine, m) {
           nb::arg("check"));
     m.def("run_compiled", &run_compiled, nb::arg("input"), nb::arg("library"), nb::arg("params"),
           nb::arg("check"));
+    m.def("run_open_loop", &run_known_power, nb::arg("input"));
     m.def("model_names", &model_names);
 
     nb::class_<ControllerLibrary>(m, "ControllerLibrary")

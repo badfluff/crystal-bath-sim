@@ -7,9 +7,8 @@
 #include <vector>
 
 #include "controller_library.hpp"
-#include "models.hpp"
+#include "plant.hpp"
 #include "signals.hpp"
-#include "solvers.hpp"
 
 namespace bathsim {
 
@@ -29,17 +28,10 @@ struct HeaterSettings {
     double period_s = 0;
 };
 
-struct RunInput {
-    std::string model;
-    ParamMap model_params;
-    std::vector<double> x0;
-    double u_before_W = 0;    // heater power before the start
-    double duty_before = 0;   // the same as a duty, for the controller's reset
-    std::string solver;
-    double max_step_s = 1;
+struct RunInput : PlantInput {
+    double duty_before = 0;  // u_before_W as a duty, for the controller's reset
     SensorSettings sensor;
     HeaterSettings heater;
-    EnvSignal env;
     PieceTable target;
     bool decide_every_reading = false;  // instead of once per PWM period
     double t_end_s = 0;
@@ -49,14 +41,11 @@ struct RunInput {
 
 // Tables are stored row after row.
 struct RunOutput {
-    std::vector<double> states;        // n_records × model states
-    std::vector<double> outputs;       // n_records × model outputs
-    std::vector<double> applied;       // n_records × (delayed heater power, room temperature)
+    PlantRecord plant;
     std::vector<double> decisions;     // each: t, setpoint, measured, duty, duty_raw, telemetry...
     std::vector<double> readings;      // each: t_sample, t_ready, T_C
     std::vector<double> power;         // each: time, commanded watts from then on
-    int n_states = 0, n_outputs = 0, n_decision_columns = 0;
-    std::vector<std::string> output_names;
+    int n_decision_columns = 0;
 };
 
 // Called now and then with the simulated time. Throws to stop the run.

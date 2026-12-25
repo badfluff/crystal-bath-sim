@@ -38,6 +38,7 @@ private:
 class LagChain : public Model {
 public:
     double input_delay_s() const override { return theta; }
+    State rest(double) const override { return {}; }
     double T_probe(const State& x, const Env& env) const override {
         return env.T_room + x[static_cast<std::size_t>(n_states() - 1)];
     }
@@ -57,7 +58,10 @@ protected:
 class EmpiricalFOPDT : public LagChain {
 public:
     explicit EmpiricalFOPDT(ParamReader& p) : LagChain(p), tau1(p("tau1_s")) {}
-    int n_states() const override { return 1; }
+    const std::vector<std::string>& state_names() const override {
+        static const std::vector<std::string> names = {"x1"};
+        return names;
+    }
     State derivatives(const State& x, double u, const Env&) const override {
         return {(K * u - x[0]) / tau1};
     }
@@ -70,7 +74,10 @@ class EmpiricalSOPDT : public LagChain {
 public:
     explicit EmpiricalSOPDT(ParamReader& p)
         : LagChain(p), tau1(p("tau1_s")), tau2(p("tau2_s")) {}
-    int n_states() const override { return 2; }
+    const std::vector<std::string>& state_names() const override {
+        static const std::vector<std::string> names = {"x1", "x2"};
+        return names;
+    }
     State derivatives(const State& x, double u, const Env&) const override {
         return {(K * u - x[0]) / tau1, (x[0] - x[1]) / tau2};
     }
@@ -85,7 +92,10 @@ class Theoretical1Node : public Model {
 public:
     explicit Theoretical1Node(ParamReader& p)
         : C(p("C_water_J_per_K")), R(p("R_water_room_K_per_W")) {}
-    int n_states() const override { return 1; }
+    const std::vector<std::string>& state_names() const override {
+        static const std::vector<std::string> names = {"T_water"};
+        return names;
+    }
     State derivatives(const State& x, double u, const Env& env) const override {
         return {(u - (x[0] - env.T_room) / R) / C};
     }
@@ -158,7 +168,10 @@ public:
           R_plate_tote(p("R_plate_tote_K_per_W")),
           R_water_tote(p("R_water_tote_K_per_W")),
           R_tote_room(p("R_tote_room_K_per_W")) {}
-    int n_states() const override { return 4; }
+    const std::vector<std::string>& state_names() const override {
+        static const std::vector<std::string> names = {"T_plate", "T_water", "T_probe", "T_tote"};
+        return names;
+    }
     State derivatives(const State& x, double u, const Env& env) const override {
         const auto [Tp, Tw, Ts, Tt] = x;
         const double q_pw = (Tp - Tw) / R_plate_water;
@@ -199,7 +212,10 @@ public:
         : PhysicsModel(p),
           R_plate_room(p("R_plate_room_K_per_W")),
           R_water_room(p("R_water_room_K_per_W")) {}
-    int n_states() const override { return 3; }
+    const std::vector<std::string>& state_names() const override {
+        static const std::vector<std::string> names = {"T_plate", "T_water", "T_probe"};
+        return names;
+    }
     State derivatives(const State& x, double u, const Env& env) const override {
         const double Tp = x[0], Tw = x[1], Ts = x[2], Tr = env.T_room;
         const double q_pw = (Tp - Tw) / R_plate_water;

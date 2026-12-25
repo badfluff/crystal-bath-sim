@@ -1,0 +1,71 @@
+[model]
+name = "theoretical_3node"
+
+[model.params]
+V_water_L = 1.642918572484853
+rho_liquid_kg_per_L = 0.9
+c_liquid_J_per_kgK = 4200.0
+C_beaker_J_per_K = 121.76435600560015
+C_plate_J_per_K = 357.4739250730794
+R_plate_water_K_per_W = 0.3564728204054156
+tau_probe_s = 9.377220379295343
+P_stir_W = 1.9136051560660012
+k_evap_W_per_kPa = 0.03617601265155476
+rh_surround = 0.7157571979980745
+eps = 0.5838935696586306
+A_rad_m2 = 0.05953267434045109
+radiation = "explicit"
+R_plate_room_K_per_W = 5.391117118841001
+R_water_room_K_per_W = 3.3881552907766683
+
+[controller]
+name = "bang_bang"
+
+[controller.params]
+hysteresis_C = 0.273329179965645
+
+[setpoint]
+kind = "points"
+t_h = [
+    0.0,
+    0.05753969106172374,
+    0.11527062329495297,
+    0.33522287138639234,
+    0.4481546868523402,
+]
+T_C = [
+    37.99891906211803,
+    36.27418452687007,
+    37.608077385695005,
+    34.82733312087913,
+    33.69508191959326,
+]
+
+[room]
+kind = "day_night"
+mean_C = 22.92970076894693
+swing_C = 6.616344709917836
+
+[sensor]
+name = "ideal"
+sample_period_s = 0.5330477147312701
+
+[actuator]
+name = "slow_pwm"
+period_s = 23.431550733055545
+P_rated_W = 120.47064426561943
+
+[solver]
+name = "rk4"
+max_step_s = 0.5761848644354992
+
+[initial]
+mode = "steady"
+T_probe = 35.378742312543224
+
+[sim]
+t_end_s = 1445.437634456507
+record_dt_s = 0.698505857088705
+decide_on = "period"
+seed = 12
+engine = "auto"

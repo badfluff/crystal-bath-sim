@@ -1,0 +1,73 @@
+[model]
+name = "theoretical_4node"
+
+[model.params]
+V_water_L = 0.9565219003130089
+rho_liquid_kg_per_L = 0.9
+c_liquid_J_per_kgK = 3078.918193806127
+C_beaker_J_per_K = 149.49824032249686
+C_plate_J_per_K = 463.34304189875945
+R_plate_water_K_per_W = 0.40253005821056376
+tau_probe_s = 10.769824227941918
+P_stir_W = 3.975125935210309
+k_evap_W_per_kPa = 0.030007514747404925
+rh_surround = 1.0
+eps = 1.0
+A_rad_m2 = 0.03167354074124613
+radiation = "explicit"
+C_tote_J_per_K = 3506.524259732806
+R_plate_tote_K_per_W = 1.5942153409801123
+R_water_tote_K_per_W = 1.0507071033385504
+R_tote_room_K_per_W = 0.40834190857984504
+
+[controller]
+name = "constant_duty"
+
+[controller.params]
+duty = 0.19084641030279073
+
+[setpoint]
+kind = "points"
+t_h = [
+    0.0,
+    0.002632652282787362,
+    0.3985347143760231,
+    0.41061420919138314,
+    0.43677672269813095,
+]
+T_C = [
+    39.25922233887487,
+    37.53157322666382,
+    36.84092157931484,
+    36.737456312078784,
+    35.24130523188174,
+]
+
+[room]
+kind = "day_night"
+mean_C = 15.117940255425058
+swing_C = 1.9240214398531064
+
+[sensor]
+name = "ideal"
+sample_period_s = 1.2016920185386752
+
+[actuator]
+name = "slow_pwm"
+period_s = 20.853353990190623
+P_rated_W = 120.21235339544832
+
+[solver]
+name = "euler"
+max_step_s = 1.2347016696861788
+
+[initial]
+mode = "steady"
+T_probe = 36.75621569971776
+
+[sim]
+t_end_s = 305.60136307811393
+record_dt_s = 16.651940277094386
+decide_on = "reading"
+seed = 7
+engine = "auto"
