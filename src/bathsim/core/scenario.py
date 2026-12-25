@@ -309,6 +309,22 @@ def load_scenario(path: str | Path) -> Scenario:
         raise ValidationError(exc.issues, str(path)) from None
 
 
+def path_from(file: str | Path, folder: Path | None) -> str:
+    """``file`` as a scenario in ``folder`` (default: the current one) should write it."""
+    source = Path(file).resolve()
+    try:
+        return Path(os.path.relpath(source, (folder or Path.cwd()).resolve())).as_posix()
+    except ValueError:  # another drive on Windows
+        return str(source)
+
+
+def block_key(section: str) -> str:
+    """The setting that names a section's block: ``"kind"`` or ``"name"``."""
+    if section not in _BLOCKS:
+        raise ValidationError([Issue("error", section, "not a section with a block")], "scenario")
+    return _BLOCKS[section][0]
+
+
 def save_scenario(scenario: Scenario, path: str | Path) -> Path:
     """Write a scenario as TOML. File names in it are adjusted to stay valid from there."""
     path = Path(path)
@@ -318,12 +334,8 @@ def save_scenario(scenario: Scenario, path: str | Path) -> Path:
         file = data.get(section, {}).get("file")
         if not isinstance(file, str) or Path(file).is_absolute():
             continue
-        source = ((scenario.base_dir or Path.cwd()) / file).resolve()
-        try:
-            relative = os.path.relpath(source, path.resolve().parent)
-            data[section]["file"] = Path(relative).as_posix()
-        except ValueError:  # another drive on Windows
-            data[section]["file"] = str(source)
+        source = (scenario.base_dir or Path.cwd()) / file
+        data[section]["file"] = path_from(source, path.parent)
     with path.open("wb") as fh:
         tomli_w.dump(data, fh)
     return path
@@ -356,13 +368,45 @@ def simulate(
         ValidationError: Listing every problem, if :func:`validate` finds errors.
         SimulationCancelled: If ``cancel`` returned True.
     """
+    return prepare(scenario)(progress=progress, cancel=cancel)
+
+
+@dataclass(frozen=True)
+class PreparedRun:
+    """A checked scenario with its files loaded, ready to run. Call it to simulate."""
+
+    scenario: Scenario
+    arguments: dict[str, Any]
+    #: Text of the scenario's own controller file, or None if it has none.
+    controller_source: str | None = None
+
+    def __call__(
+        self,
+        progress: Callable[[float], None] | None = None,
+        cancel: Callable[[], bool] | None = None,
+    ) -> SimResult:
+        result = run_closed_loop(**self.arguments, progress=progress, cancel=cancel)
+        result.meta["model"] = self.scenario.model.name
+        result.meta["controller_source"] = self.controller_source
+        result.scenario = self.scenario
+        return result
+
+
+def prepare(scenario: Scenario) -> PreparedRun:
+    """Do everything :func:`simulate` does before the simulation itself.
+
+    Files are read here, so the run can then go to another thread.
+
+    Raises:
+        ValidationError: Listing every problem, if :func:`validate` finds errors.
+    """
+    from bathsim.controllers.loader import loaded_source
+
     kwargs, issues = _resolve(scenario)
     if errors(issues):
         raise ValidationError(errors(issues), "scenario")
-    result = run_closed_loop(**kwargs, progress=progress, cancel=cancel)
-    result.meta["model"] = scenario.model.name
-    result.scenario = scenario
-    return result
+    path = scenario.controller_path()
+    return PreparedRun(scenario, kwargs, None if path is None else loaded_source(path))
 
 
 def _resolve(scn: Scenario) -> tuple[dict[str, Any], list[Issue]]:
