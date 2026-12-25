@@ -364,7 +364,8 @@ def compare(
 # ------------------------------------------------------------------------------------------
 
 
-def _format(name: str, value: float | None) -> str:
+def format_score(name: str, value: float | None) -> str:
+    """A score as text, with the digits that make sense for it."""
     if value is None or math.isnan(value):
         return "-"
     if math.isinf(value):
@@ -390,7 +391,7 @@ def _table(
             if all(v is None for v in values):
                 continue
             info = METRICS[name]
-            cells = "".join(f"{_format(name, v):>{width}}" for v in values)
+            cells = "".join(f"{format_score(name, v):>{width}}" for v in values)
             label = info.label.format(**options.to_dict())
             lines.append(f"  {label:<34}{info.unit:<6}{cells}")
     return "\n".join(lines)
