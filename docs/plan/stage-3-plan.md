@@ -53,7 +53,7 @@ The best controller above is already close to the 10-minute limit. In a real log
 
 **Reversals can't be counted on raw readings.** One sensor step is 0.0625 °C, so a reading flickering between two steps looks like the bath warming up. With 0.02 °C of noise added, a perfect 10-hour ramp showed 469 false reversals, even with the threshold at 0.1 °C. After a 1-minute average there were none, even at 0.05 °C noise and a 0.05 °C threshold.
 
-**Probe and water give the same scores.** On `theoretical_4node`, the only one of the three with a separate water temperature, the rate errors differ by less than 1%.
+**Probe and water give the same scores.** On `theoretical_4node`, the only one of the three with a separate water temperature, the rate errors agree to within about 2%.
 
 ---
 
