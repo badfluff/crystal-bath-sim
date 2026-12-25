@@ -8,7 +8,7 @@ A **scenario** is a TOML file that describes one run completely: the model, cont
 uv run --extra plot bathsim run configs/scenarios/heat_to_50.toml
 ```
 
-This prints a one-line summary and saves a plot and a CSV in `out/`. To compare up to three runs on one plot, list them:
+This prints a summary and a [table of scores](metrics.md), and saves a plot, the data and the scores in `out/`. To compare up to three runs on one plot and in one table, list them:
 
 ```bash
 uv run --extra plot bathsim run configs/scenarios/heat_to_50.toml configs/scenarios/my_pi.toml

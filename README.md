@@ -9,6 +9,7 @@ the goal of slow, smooth cooling ramps (0.5 to 1 °C/h) for growing single cryst
 **Status:** Stage 2 is done: controllers drive the simulated bath in closed loop. With the real
 gains, the simulator predicts the 5 °C overshoot of a logged run to within 0.5 °C. See
 [architecture](docs/architecture.md), [numerics](docs/numerics.md), the
+[metrics](docs/metrics.md), the
 [PWM period study](docs/heater-averaging.md) and the [model reference](docs/models/reference/README.md).
 
 Run a scenario, or [write your own controller](docs/scenarios.md):

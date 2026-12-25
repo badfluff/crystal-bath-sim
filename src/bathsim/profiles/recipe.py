@@ -173,6 +173,10 @@ class Points(Setpoint):
     def pieces(self):
         return pieces_through(self.curve.t_s, self.curve.T_C)
 
+    def phases(self, t_end):
+        """Like any setpoint, but a curve made of many short slopes is scored as one ramp."""
+        return self.table.phases(t_end, join_slopes=True)
+
     @property
     def end_s(self):
         return self.curve.t_s[-1]

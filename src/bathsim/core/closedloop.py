@@ -30,13 +30,14 @@ import numpy as np
 
 from bathsim.core.actuator import Actuator
 from bathsim.core.controller import ControlContext, Controller
+from bathsim.core.metrics import MetricOptions, Metrics, compute_metrics
 from bathsim.core.model import Env, InitialConditions, Model, resolve_initial
 from bathsim.core.openloop import _as_signal, _resolve_model, _resolve_params, _resolve_solver
 from bathsim.core.params import ParamsBase
 from bathsim.core.paramsets import ParamSet
 from bathsim.core.registry import ACTUATORS, CONTROLLERS, SENSORS
 from bathsim.core.sensor import Reading, Sensor
-from bathsim.core.setpoint import Piece, PieceTable, Setpoint
+from bathsim.core.setpoint import Phase, Piece, PieceTable, Setpoint
 from bathsim.core.signals import DelayLine, PiecewiseConstant
 from bathsim.core.solver import Solver, Stepper
 
@@ -60,6 +61,8 @@ class SimResult:
             ``duty_raw`` and telemetry.
         readings: One entry per finished reading: ``t_sample``, ``t_ready``, ``T_C``.
         meta: Which blocks and settings produced the run.
+        target: The target as straight pieces.
+        phases: The stretches of the run that :meth:`metrics` scores.
         scenario: The :class:`~bathsim.core.scenario.Scenario`, if ``simulate`` made this result.
     """
 
@@ -67,6 +70,8 @@ class SimResult:
     signals: dict[str, np.ndarray]
     decisions: dict[str, np.ndarray]
     readings: dict[str, np.ndarray]
+    target: PieceTable
+    phases: tuple[Phase, ...]
     meta: dict[str, Any] = field(default_factory=dict)
     scenario: Any = None
 
@@ -77,6 +82,10 @@ class SimResult:
             return self.signals[name]
         except KeyError:
             raise KeyError(f"no signal {name!r}; have {sorted(self.signals)}") from None
+
+    def metrics(self, options: MetricOptions | None = None) -> Metrics:
+        """Scores for each phase of the run."""
+        return compute_metrics(self, options)
 
     def to_csv(self, path: str | Path) -> Path:
         """Write ``t`` and every signal as columns."""
@@ -178,7 +187,8 @@ def run_closed_loop(
     ctl: Controller = _build(controller, CONTROLLERS, "")
     sen: Sensor = _build(sensor, SENSORS, "ds18b20")
     act: Actuator = _build(actuator, ACTUATORS, "averaged")
-    target = setpoint if isinstance(setpoint, Setpoint) else _constant(setpoint)
+    target = setpoint.table if isinstance(setpoint, Setpoint) else _constant(setpoint)
+    phases = (setpoint if isinstance(setpoint, Setpoint) else target).phases(t_end)
     env_sig = _as_signal(env if env is not None else Env(T_room=init.T_room), "env")
     for e in [env_sig.before, *env_sig.values]:
         missing = [n for n in m.env_inputs if not e.has(n)]
@@ -317,7 +327,7 @@ def run_closed_loop(
         "seed": seed,
         "wall_time_s": wall,
     }
-    return SimResult(t_out, signals, dec, rdg, meta)
+    return SimResult(t_out, signals, dec, rdg, target, phases, meta)
 
 
 def _constant(value: Any) -> PieceTable:

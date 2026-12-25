@@ -134,8 +134,8 @@ Each recipe segment is a phase, scored separately, because "overshoot" means not
 | Phase | Metrics |
 |---|---|
 | `step` | Overshoot, settling time, steady error (mean over the last quarter of the phase) |
-| `hold` | Steady error, ripple |
-| `ramp` | Rate error, ripple, reversals, mean lag behind the target |
+| `hold` | Steady error, ripple, mean error |
+| `ramp` | Rate error, ripple, reversals, mean error |
 | All | RMS error, mean duty, share of time at 0% and at 100% duty |
 
 The time at 0% duty matters on a cooling ramp. The bath can only cool by itself, so a heater that is mostly off means the recipe asks for more than the bath can do. For example, `empirical_sopdt` with the heater off cools at about 5 °C/h near 30 °C, but only 0.2 °C/h near 21 °C in a 20.6 °C room.
@@ -164,7 +164,7 @@ The functions take plain arrays, so the same code can score a hardware log.
 
 `compute_metrics(result)` returns the table, `result.metrics()` is a shortcut, and `compare({"a": r1, "b": r2})` puts runs side by side. `bathsim run` prints the table and saves it as a CSV next to the plot.
 
-**Cost:** for a 3-day run recorded every second, one signal took about 25 ms to score. Recording every 10 s gives the same rate error to within 0.01%.
+**Cost** (as built): scoring a 3-day run recorded every second takes about 0.2 s for both signals, and more than half of that is the raw readings. Recording every 10 s gives the same rate error to within 0.01%.
 
 ---
 

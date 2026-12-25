@@ -28,6 +28,15 @@ from bathsim.controllers.replay import ControllerReplay, replay_controller
 from bathsim.core.closedloop import SimResult, run_closed_loop
 from bathsim.core.controller import ControlContext, Controller
 from bathsim.core.issues import Issue, ValidationError
+from bathsim.core.metrics import (
+    METRICS,
+    Comparison,
+    MetricOptions,
+    Metrics,
+    compare,
+    compute_metrics,
+    score_phase,
+)
 from bathsim.core.model import Env, InitialConditions, capabilities
 from bathsim.core.openloop import Trajectory, run_open_loop, standard_input
 from bathsim.core.params import ParamInfo, ParamsBase
@@ -50,6 +59,7 @@ from bathsim.core.registry import (
     RegistryEntry,
 )
 from bathsim.core.scenario import Scenario, load_scenario, save_scenario, simulate, validate
+from bathsim.core.setpoint import Phase
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.data.logs import MeasuredRun, load_log
 
@@ -105,6 +115,8 @@ def model_capabilities(model: str) -> frozenset[str]:
 
 
 __all__ = [
+    "METRICS",
+    "Comparison",
     "ControlContext",
     "Controller",
     "ControllerReplay",
@@ -112,13 +124,18 @@ __all__ = [
     "InitialConditions",
     "Issue",
     "MeasuredRun",
+    "MetricOptions",
+    "Metrics",
     "ParamInfo",
     "ParamSet",
+    "Phase",
     "PiecewiseConstant",
     "Scenario",
     "SimResult",
     "Trajectory",
     "ValidationError",
+    "compare",
+    "compute_metrics",
     "default_param_set",
     "describe",
     "find_param_set",
@@ -140,6 +157,7 @@ __all__ = [
     "run_open_loop",
     "save_param_set",
     "save_scenario",
+    "score_phase",
     "simulate",
     "standard_input",
     "validate",
