@@ -37,13 +37,9 @@ BATHSIM_CONTROLLER(Level, "level", "test")
 
 
 @pytest.fixture(autouse=True)
-def clean(tmp_path, monkeypatch):
-    """A cache folder for each test, and no controllers left over from files."""
+def own_cache(tmp_path, monkeypatch):
+    """A cache folder of its own for each test."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    before = set(CONTROLLERS.names())
-    yield
-    for name in set(CONTROLLERS.names()) - before:
-        CONTROLLERS.unregister(name)
 
 
 def write(path, param="level", value=0.25, extra=""):

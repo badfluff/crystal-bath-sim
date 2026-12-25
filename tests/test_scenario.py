@@ -52,15 +52,6 @@ def scn():
     return Scenario.from_dict(FULL)
 
 
-@pytest.fixture(autouse=True)
-def clean_registry():
-    """Forget controllers that a test loaded from files."""
-    before = set(CONTROLLERS.names())
-    yield
-    for name in set(CONTROLLERS.names()) - before:
-        CONTROLLERS.unregister(name)
-
-
 def write_controller(path, name="mine", level=0.3):
     path.write_text(USER_CONTROLLER.format(name=name, level=level), encoding="utf-8")
     return path

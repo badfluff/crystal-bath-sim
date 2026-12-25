@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 from bathsim import api
-from bathsim.core.registry import CONTROLLERS
 from bathsim.core.scenario import Scenario
 
 CONTROLLER = """
@@ -27,14 +26,6 @@ class C(Controller):
         {body}
 """
 LONG = 3e6  # seconds of bath time: far more than any test waits for
-
-
-@pytest.fixture(autouse=True)
-def clean_registry():
-    before = set(CONTROLLERS.names())
-    yield
-    for name in set(CONTROLLERS.names()) - before:
-        CONTROLLERS.unregister(name)
 
 
 @pytest.fixture
