@@ -53,7 +53,8 @@ r.decisions["duty"]                                   # one entry per decision
 | Setpoint | `bathsim/profiles/*` (base class in `core/setpoint.py`) | registry name (`SETPOINTS`) |
 | Room temperature | `bathsim/profiles/rooms.py` (base class in `core/room.py`) | registry name (`ROOMS`) |
 | Open-loop runner | `core/openloop.py` | (internal) |
-| Closed-loop runner | `core/closedloop.py` | (internal) |
+| Closed-loop runner, Python engine | `core/closedloop.py` | (internal) |
+| C++ engine | `cpp/`, called from `cpp_engine.py` | `sim.engine` |
 | Scenario | `core/scenario.py` (`Scenario`, `validate`, `simulate`) | TOML file |
 | Your own controllers | `controllers/loader.py` | `controller.file` in a scenario |
 | [Session](session.md) for front ends | `session.py` (`Session`, `Event`) | (internal) |

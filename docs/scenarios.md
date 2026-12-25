@@ -126,7 +126,9 @@ warmest_at_h = 16       # hours after the run starts
 | `[actuator]` | `name` (`averaged` or `slow_pwm`), `period_s`, `P_rated_W` | `averaged`, 2 s, 180 W |
 | `[solver]` | `name` and its options | `rk4` |
 | `[initial]` | `mode` (`rest`, `steady` or `explicit`), `T_room`, `T_probe`, ... | at rest in a 20 °C room |
-| `[sim]` | `t_end_s`, `record_dt_s`, `decide_on`, `seed` | `t_end_s`: when the target ends |
+| `[sim]` | `t_end_s`, `record_dt_s`, `decide_on`, `seed`, `engine` | `t_end_s`: when the target ends |
+
+`sim.engine` says what does the calculation. `"auto"`, the default, uses the [C++ engine](../cpp/README.md) if it's installed and has every block of the scenario, and Python otherwise. `"cpp"` and `"python"` insist on one of them. The results are the same, and `bathsim run` prints which one ran.
 
 Mistakes are all reported together, with the path of each bad value.
 

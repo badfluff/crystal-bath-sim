@@ -12,6 +12,8 @@ namespace bathsim {
 class Controller {
 public:
     virtual ~Controller() = default;
+    // For error messages.
+    virtual std::string name() const = 0;
     virtual void reset(double initial_duty) = 0;
     virtual double update(const Context& ctx) = 0;
     virtual int n_telemetry() const = 0;
@@ -38,6 +40,7 @@ public:
     CompiledController(const CompiledController&) = delete;
     CompiledController& operator=(const CompiledController&) = delete;
 
+    std::string name() const override { return api_.name; }
     void reset(double initial_duty) override { api_.reset(self_, initial_duty); }
     double update(const Context& ctx) override { return api_.update(self_, &ctx); }
     int n_telemetry() const override { return api_.n_telemetry; }

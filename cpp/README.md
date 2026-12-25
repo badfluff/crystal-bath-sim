@@ -16,7 +16,11 @@ A plain `uv sync` removes the engine again, and everything still works in Python
 | Path | What |
 |---|---|
 | `include/bathsim/controller.hpp` | The only file a controller includes; shared with the ESP32 firmware |
+| `src/loop.*` | The event loop: one run from start to end |
+| `src/models.*`, `src/solvers.*` | The bath models and the fixed-step solvers |
+| `src/signals.hpp` | Target, surroundings and delayed heater power over time |
 | `src/controller_library.*` | Loads compiled controllers |
 | `src/bindings.cpp` | What Python can call |
+| `../src/bathsim/cpp_engine.py` | The Python side: hands a run over and collects the results |
 | `python/bathsim_engine/` | The installed Python package |
 | `tests/` | Small controllers used by `tests/test_cpp_library.py` |
