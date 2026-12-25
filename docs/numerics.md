@@ -42,7 +42,7 @@ One case needed special handling: the "tote limit" test drives the 4-node model 
 
 ## Speed baseline (plain Python, Stage 1)
 
-Measured with `scripts/benchmark.py` on the development container. Input: 20 min at 180 W, then 25 W, recorded every 1 s. These are the numbers Stage 5 will improve on.
+Measured with `scripts/benchmark.py` on the development container. Input: 20 min at 180 W, then 25 W, recorded every 1 s. These are the numbers Stage 3b will improve on.
 
 | Model | Solver | max_step | 2 h run | 72 h run |
 |---|---|---|---|---|
@@ -52,7 +52,7 @@ Measured with `scripts/benchmark.py` on the development container. Input: 20 min
 | theoretical_4node | rk4 | 0.25 s | 0.63 s | 19.4 s |
 | theoretical_4node | euler | 1 s | 0.07 s | 2.4 s |
 
-Most of the time is Python call overhead (about 10–25 µs per RK4 step), not arithmetic. That's why Stage 5 plans a Numba-compiled step and an exact zero-order-hold integrator for the linear models.
+Most of the time is Python call overhead (about 10–25 µs per RK4 step), not arithmetic. That's why the roadmap's Stage 3b moves the whole calculation loop to C++.
 
 ## Figures
 
