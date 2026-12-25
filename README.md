@@ -43,6 +43,7 @@ tr["T_probe"], tr["T_plate"], tr["T_tote"]
 | Path | What |
 |---|---|
 | `src/bathsim/` | The library. `api.py` is the only module front ends may import. |
+| `cpp/` | The [C++ engine](cpp/README.md), an optional package. In progress (Stage 3b). |
 | `tests/` | pytest suite, including physics validation and golden replays of real logs. |
 | `scripts/` | Demo, benchmark, and model-reference generator. |
 | `controllers/` | Your own controllers; `my_pi.py` is an example to copy. |
@@ -65,4 +66,5 @@ uv run ruff format .    # format
 uv run bathsim --help   # CLI
 ```
 
-Optional extras: `uv sync --extra plot` (matplotlib), `uv sync --extra gui` (PySide6 + pyqtgraph).
+Optional extras: `uv sync --extra plot` (matplotlib), `uv sync --extra gui` (PySide6 + pyqtgraph),
+`uv sync --extra cpp` (the [C++ engine](cpp/README.md); Linux and WSL, needs `g++`).

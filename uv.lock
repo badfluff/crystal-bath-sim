@@ -13,6 +13,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+cpp = [
+    { name = "bathsim-engine" },
+]
 gui = [
     { name = "pyqtgraph" },
     { name = "pyside6" },
@@ -29,6 +32,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "bathsim-engine", marker = "extra == 'cpp'", directory = "cpp" },
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pyqtgraph", marker = "extra == 'gui'", specifier = ">=0.13.7" },
@@ -36,13 +40,18 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.13" },
     { name = "tomli-w", specifier = ">=1.2.0" },
 ]
-provides-extras = ["plot", "gui"]
+provides-extras = ["plot", "gui", "cpp"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.6" },
 ]
+
+[[package]]
+name = "bathsim-engine"
+version = "0.0.1"
+source = { directory = "cpp" }
 
 [[package]]
 name = "colorama"
