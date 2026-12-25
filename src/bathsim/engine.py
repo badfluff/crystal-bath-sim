@@ -24,7 +24,7 @@ from bathsim.core.setpoint import PieceTable
 from bathsim.core.signals import PiecewiseConstant
 
 #: The ``bathsim_engine.VERSION`` this file was written for.
-VERSION = 6
+VERSION = 7
 
 try:
     import bathsim_engine as _cpp
@@ -37,6 +37,8 @@ if _cpp.VERSION != VERSION:
 INCLUDE_DIR = _cpp.INCLUDE_DIR
 #: Folder with the compiled built-in controllers.
 CONTROLLER_DIR = _cpp.CONTROLLER_DIR
+#: Folder with their ``.cpp`` files.
+CONTROLLER_SOURCE_DIR = _cpp.CONTROLLER_SOURCE_DIR
 #: How the file name of a compiled controller ends.
 LIBRARY_SUFFIX = _cpp.LIBRARY_SUFFIX
 #: An opened controller library, and a controller made from one.
