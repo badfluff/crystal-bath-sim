@@ -19,6 +19,8 @@ def settle(window):
 
     def done():
         s = window.bench.session
+        if window.bench.busy:
+            return False
         return (
             not s.running
             and s.is_current

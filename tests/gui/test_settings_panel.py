@@ -55,6 +55,7 @@ def answer(monkeypatch):
 def test_every_setting_has_a_row(window):
     shown = set(window.settings.rows)
     hidden = {s.path for s in window.bench.session.settings} - shown
+    hidden = {p for p in hidden if not p.startswith("setpoint.segments")}  # in their own table
     assert hidden <= {"controller.file", "controller.param_set", "model.param_set"}
 
 

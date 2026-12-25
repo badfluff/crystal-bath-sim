@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from bathsim.gui.plots import KINDS, Curve, TimeAxis, TimePlot
+from bathsim.gui.segment_bar import SegmentBar
 from bathsim.gui.settings_panel import SettingsPanel
 from bathsim.gui.theme import MODES, ThemeSwitch
 from bathsim.gui.workbench import Workbench
@@ -77,6 +78,9 @@ class MainWindow(QMainWindow):
         self._add_panel("settings", "Settings", self.settings, Area.LeftDockWidgetArea)
         self.axis = TimeAxis()
         self.plots = {k.key: TimePlot(k, self.axis, themes.theme) for k in KINDS}
+        top = self.plots["temperature"]
+        self.segments = SegmentBar(self.axis, top, themes.theme)
+        top.layout().insertWidget(0, self.segments)
         for kind in KINDS:
             plot = self.plots[kind.key]
             self._add_panel(
@@ -313,7 +317,10 @@ class MainWindow(QMainWindow):
             self.axis.set_end(max(c.trace.end_h for c in curves.values()))
         for plot in self.plots.values():
             plot.set_curves(curves)
+        first = next(iter(curves.values()), None)
+        self.segments.set_phases(first.trace.phases if first else ())
 
     def _show_theme(self) -> None:
         for plot in self.plots.values():
             plot.set_theme(self.themes.theme)
+        self.segments.set_theme(self.themes.theme)
