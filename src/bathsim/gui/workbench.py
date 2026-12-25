@@ -42,6 +42,20 @@ class Run:
     scores: api.Metrics
 
 
+@dataclass
+class Pin:
+    """A run kept for comparison."""
+
+    run: Run
+    #: Position in the theme's list of curve colors. 0 is the current run's.
+    color: int
+    visible: bool = True
+
+
+#: As many as there are curve colors besides the current run's.
+MOST_PINS = 7
+
+
 def run_of(result: api.SimResult) -> Run:
     return Run(result, trace_of(result), result.metrics())
 
@@ -55,6 +69,8 @@ class Workbench(QObject):
     file_changed = Signal()
     #: A new run is ready, or the old one is gone.
     run_changed = Signal()
+    #: A run was pinned, renamed, hidden or removed.
+    pins_changed = Signal()
     #: ``status`` has a new text.
     status_changed = Signal()
     _event = Signal(object)
@@ -67,6 +83,8 @@ class Workbench(QObject):
         self._auto = prefs.value("run_on_change", True, type=bool)
         self.path: Path | None = None
         self.run: Run | None = None
+        self.pins: dict[str, Pin] = {}
+        self.current_visible = True
         self.status = ""
         self.status_is_bad = False
         starter = api.Scenario.from_dict(STARTER)
@@ -159,6 +177,45 @@ class Workbench(QObject):
     def close(self) -> None:
         self.session.cancel()
         self.session.wait(5)
+
+    # ---- pinned runs ---------------------------------------------------------------------
+
+    def pin(self) -> str:
+        """Keep the run on the plots, and return the name it got."""
+        if self.run is None:
+            raise ValueError("there is no run to pin yet")
+        free = set(range(1, MOST_PINS + 1)) - {p.color for p in self.pins.values()}
+        if not free:
+            raise ValueError(f"{MOST_PINS} runs are pinned already. Remove one first")
+        number = 1
+        while f"Run {number}" in self.pins:
+            number += 1
+        self.pins[f"Run {number}"] = Pin(self.run, min(free))
+        self.pins_changed.emit()
+        return f"Run {number}"
+
+    def unpin(self, name: str) -> None:
+        del self.pins[name]
+        self.pins_changed.emit()
+
+    def rename_pin(self, old: str, new: str) -> None:
+        """Rename a pinned run. An empty or taken name is ignored."""
+        new = new.strip()
+        if new and new not in self.pins:
+            self.pins = {new if k == old else k: p for k, p in self.pins.items()}
+        self.pins_changed.emit()
+
+    def set_visible(self, name: str | None, on: bool) -> None:
+        """Show or hide a pinned run, or with None the current one."""
+        if name is None:
+            self.current_visible = on
+        else:
+            self.pins[name].visible = on
+        self.pins_changed.emit()
+
+    def restore(self, name: str) -> None:
+        """Go back to the settings of a pinned run. This can be undone."""
+        self.session.set_scenario(self.pins[name].run.result.scenario)
 
     # ---- events --------------------------------------------------------------------------
 
