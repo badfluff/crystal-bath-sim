@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 Severity = Literal["error", "warning"]
@@ -40,3 +40,10 @@ class ValidationError(ValueError):
 def errors(issues: list[Issue]) -> list[Issue]:
     """Return only the issues with severity ``"error"``."""
     return [i for i in issues if i.severity == "error"]
+
+
+def prefixed(issues: list[Issue], path: str) -> list[Issue]:
+    """The same issues, with ``path`` in front of each one's path."""
+    if not path:
+        return list(issues)
+    return [replace(i, path=f"{path}.{i.path}" if i.path else path) for i in issues]

@@ -1,10 +1,10 @@
 # Stage 3 implementation plan: recipes, metrics and Session
 
-*Draft 1, 25 Dec 2026. **Status: waiting for Tommy's review. No code yet.***
+*25 Dec 2026. **Status: approved by Tommy 25 Dec 2026, in progress.***
 
 *Read with the [roadmap](crystal-bath-simulator-roadmap.md) (§5, and Stages 3 to 3c in §8), [architecture](../architecture.md) and the [Stage 2 plan](stage-2-plan.md).*
 
-Items tagged **[S3-Dn]** are decisions for Tommy, each with a recommendation. They are collected in §8. Where this plan differs from the roadmap, this plan wins, and the roadmap gets an addendum once the plan is approved.
+Items tagged **[S3-Dn]** are decisions for Tommy, each with a recommendation. They are collected in §8. Where this plan differs from the roadmap, this plan wins, and the roadmap has an addendum under each affected stage.
 
 ---
 
@@ -271,6 +271,8 @@ M5 also adds a small set of **reference scenarios** that together use every bloc
 ---
 
 ## 8. Decisions
+
+All approved by Tommy on 25 Dec 2026.
 
 | # | Question | Recommendation |
 |---|---|---|

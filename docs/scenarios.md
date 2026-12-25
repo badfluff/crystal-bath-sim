@@ -32,6 +32,7 @@ uv run --extra plot bathsim run configs/scenarios/heat_to_50.toml --set controll
 |---|---|
 | `t`, `dt` | Time now, and seconds since the last decision |
 | `setpoint` | Target now |
+| `setpoint_rate` | Slope of the target now, in °C per hour (negative while cooling) |
 | `measured` | Newest sensor reading |
 | `readings` | Every reading since the last decision, each with `t_sample`, `t_ready` and `T_C` |
 | `setpoint_at(t)` | Target at any other time, to look ahead along a ramp |
@@ -41,18 +42,85 @@ Parameters you declare with `param(...)` can be set under `[controller.params]`.
 
 Loading a scenario with a `file` runs that Python file, so only run scenarios you trust.
 
+## Recipes
+
+A recipe is a list of segments, one after another. [`recipe.toml`](../configs/scenarios/recipe.toml) is a complete example.
+
+```toml
+[setpoint]
+kind = "recipe"
+
+[[setpoint.segments]]
+kind = "step"
+to_C = 55
+duration_h = 4
+
+[[setpoint.segments]]
+kind = "ramp"
+to_C = 50
+rate_C_per_h = 0.5
+```
+
+| Segment | Settings | What the target does |
+|---|---|---|
+| `step` | `to_C`, `duration_h` | Jumps to a temperature and stays there |
+| `ramp` | `to_C`, `rate_C_per_h` | Moves at a steady rate, up or down |
+| `hold` | `duration_h` | Stays where it is |
+
+- The first segment must be a `step`, which gives the starting temperature.
+- Segments follow the clock. A ramp starts on time even if the bath hasn't settled, so give a `step` enough time to heat up and settle.
+- To change one segment, use its position, counting from 0: `--set "setpoint.segments[1].rate_C_per_h=1"`.
+- `sim.t_end_s` can be left out for `recipe`, `ramp` and `points`: the run then stops when the target ends.
+
+## Curves from points
+
+For any other shape, list times and temperatures. They are joined by straight lines, and two points at the same time make a jump:
+
+```toml
+[setpoint]
+kind = "points"
+t_h = [0, 24, 48, 72]
+T_C = [55, 54.3, 49.1, 35]
+```
+
+Or read them from a CSV file, relative to the scenario file:
+
+```toml
+[setpoint]
+kind = "points"
+file = "my_curve.csv"
+column = "T_C"          # the default
+```
+
+The file needs a time column: `t_h` (hours), `t_s` or `t` (seconds), or `timestamp` in our own logs. In a log, the target is in the column `target`.
+
+## Room temperature
+
+Set `initial.T_room` for a room that stays the same. For one that changes, leave that out and add a `[room]` section:
+
+```toml
+[room]
+kind = "day_night"
+mean_C = 20.6
+swing_C = 2             # warmest minus coldest
+warmest_at_h = 16       # hours after the run starts
+```
+
+`kind = "points"` works here too, for example with the `T_room` column of a log.
+
 ## The sections
 
 | Section | Settings | If left out |
 |---|---|---|
 | `[model]` | `name`, `param_set`, and changes under `[model.params]` | `empirical_sopdt` with its session 5 fit |
 | `[controller]` | `name`, `param_set`, `file`, and changes under `[controller.params]` | required |
-| `[setpoint]` | `kind` (`constant`, `step` or `ramp`) and its numbers | required |
+| `[setpoint]` | `kind` (`constant`, `step`, `ramp`, `recipe` or `points`) and its settings | required |
+| `[room]` | `kind` (`constant`, `day_night` or `points`) and its settings | constant, at `initial.T_room` |
 | `[sensor]` | `name` (`ds18b20` or `ideal`) and its numbers | `ds18b20` |
 | `[actuator]` | `name` (`averaged` or `slow_pwm`), `period_s`, `P_rated_W` | `averaged`, 2 s, 180 W |
 | `[solver]` | `name` and its options | `rk4` |
 | `[initial]` | `mode` (`rest`, `steady` or `explicit`), `T_room`, `T_probe`, ... | at rest in a 20 °C room |
-| `[sim]` | `t_end_s`, `record_dt_s`, `decide_on`, `seed` | `t_end_s` is required |
+| `[sim]` | `t_end_s`, `record_dt_s`, `decide_on`, `seed` | `t_end_s`: when the target ends |
 
 Mistakes are all reported together, with the path of each bad value.
 

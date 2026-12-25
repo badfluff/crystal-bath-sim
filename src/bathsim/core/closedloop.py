@@ -36,7 +36,7 @@ from bathsim.core.params import ParamsBase
 from bathsim.core.paramsets import ParamSet
 from bathsim.core.registry import ACTUATORS, CONTROLLERS, SENSORS
 from bathsim.core.sensor import Reading, Sensor
-from bathsim.core.setpoint import Setpoint
+from bathsim.core.setpoint import Piece, PieceTable, Setpoint
 from bathsim.core.signals import DelayLine, PiecewiseConstant
 from bathsim.core.solver import Solver, Stepper
 
@@ -178,7 +178,7 @@ def run_closed_loop(
     ctl: Controller = _build(controller, CONTROLLERS, "")
     sen: Sensor = _build(sensor, SENSORS, "ds18b20")
     act: Actuator = _build(actuator, ACTUATORS, "averaged")
-    target = setpoint.value if isinstance(setpoint, Setpoint) else _constant(setpoint)
+    target = setpoint if isinstance(setpoint, Setpoint) else _constant(setpoint)
     env_sig = _as_signal(env if env is not None else Env(T_room=init.T_room), "env")
     for e in [env_sig.before, *env_sig.values]:
         missing = [n for n in m.env_inputs if not e.has(n)]
@@ -219,10 +219,11 @@ def run_closed_loop(
         ctx = ControlContext(
             t=t,
             dt=dt,
-            setpoint=float(target(t)),
+            setpoint=target.value(t),
             measured=newest.T_C,
             readings=tuple(inbox),
-            setpoint_at=target,
+            setpoint_at=target.value,
+            setpoint_rate=target.rate(t),
             signals=plant.env_now().signals,
         )
         inbox.clear()
@@ -289,7 +290,7 @@ def run_closed_loop(
     signals = {name: np.array([o[name] for o in rec_out]) for name in rec_out[0]}
     for j, name in enumerate(m.state_names):
         signals.setdefault(name, rec_X[:, j].copy())
-    signals["setpoint"] = np.array([float(target(t)) for t in rec_times])
+    signals["setpoint"] = np.array([target.value(t) for t in rec_times])
     signals["measured"] = _held(t_out, rdg["t_ready"], rdg["T_C"])
     for name, values in dec.items():
         if name not in ("t", "setpoint", "measured"):
@@ -319,11 +320,10 @@ def run_closed_loop(
     return SimResult(t_out, signals, dec, rdg, meta)
 
 
-def _constant(value: Any):
+def _constant(value: Any) -> PieceTable:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise TypeError(f"setpoint must be a Setpoint or a number, got {value!r}")
-    v = float(value)
-    return lambda _t: v
+    return PieceTable([Piece(0.0, float(value))])
 
 
 def _held(t: np.ndarray, times: np.ndarray, values: np.ndarray, before: float = math.nan):

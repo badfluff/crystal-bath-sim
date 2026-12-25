@@ -51,6 +51,7 @@ r.decisions["duty"]                                   # one entry per decision
 | Controller check against a log | `controllers/replay.py` | (internal) |
 | Delay line, signals | `core/signals.py` | (internal) |
 | Setpoint | `bathsim/profiles/*` (base class in `core/setpoint.py`) | registry name (`SETPOINTS`) |
+| Room temperature | `bathsim/profiles/rooms.py` (base class in `core/room.py`) | registry name (`ROOMS`) |
 | Open-loop runner | `core/openloop.py` | (internal) |
 | Closed-loop runner | `core/closedloop.py` | (internal) |
 | Scenario | `core/scenario.py` (`Scenario`, `validate`, `simulate`) | TOML file |
@@ -93,7 +94,7 @@ The averaged heater is accurate up to a PWM period of about 5 s. Use `slow_pwm` 
 
 **Controller**: `update(ctx) -> duty`, called once at the start of each PWM period. `reset(initial_duty)` starts a new run, and `telemetry()` exposes internals such as the P, I and D terms. Controllers are the only blocks that remember things between calls, apart from a sensor's random noise.
 
-`ctx` is a `ControlContext`: `t`, `dt`, `setpoint`, `measured`, `readings`, `setpoint_at(t)` and `signals`. Everything in it must also be available on the ESP32, so true water and plate temperatures are never included.
+`ctx` is a `ControlContext`: `t`, `dt`, `setpoint`, `measured`, `readings`, `setpoint_at(t)`, `setpoint_rate` and `signals`. Everything in it must also be available on the ESP32, so true water and plate temperatures are never included.
 
 To check a controller against a real run, feed it a log:
 
@@ -102,6 +103,10 @@ run = api.load_log("data/logs/session_2.csv")
 ps = api.find_param_set("firmware_pid", "session2_2026-07-15")
 out = api.replay_controller(FirmwarePID(ps.params), run)   # compare out.duty with run.duty
 ```
+
+**Setpoint**: `pieces()` returns straight pieces (start time, start temperature, slope), and the run loop looks everything up in that list. `end_s` is when the target is finished, or `None`.
+
+**Room**: `value(t)` gives the room temperature. The run loop gets it as one-minute steps.
 
 **Env**: `T_room`, `stirrer_on`, and `signals` (a mapping reserved for measured disturbances such as tote-air temperature).
 

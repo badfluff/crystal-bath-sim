@@ -159,7 +159,7 @@ def test_layout_mistakes():
         Scenario.from_dict(minimal(name="firmware_pid", Kp=0.1))
     with pytest.raises(ValidationError) as e:
         Scenario.from_dict({})
-    assert {i.path for i in e.value.issues} == {"controller.name", "setpoint.kind", "sim.t_end_s"}
+    assert {i.path for i in e.value.issues} == {"controller.name", "setpoint.kind"}
 
 
 def test_bad_toml_names_the_file(tmp_path):

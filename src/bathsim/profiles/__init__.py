@@ -1,7 +1,7 @@
-"""Setpoint profiles.
+"""Setpoint and room-temperature profiles.
 
-Importing this package registers them in ``bathsim.core.registry.SETPOINTS``. Stage 3 adds
-chained recipes and room-temperature profiles.
+Importing this package registers them in ``SETPOINTS`` and ``ROOMS`` in
+``bathsim.core.registry``.
 """
 
-from bathsim.profiles import setpoints  # noqa: F401  (importing registers them)
+from bathsim.profiles import recipe, rooms, setpoints  # noqa: F401  (importing registers them)

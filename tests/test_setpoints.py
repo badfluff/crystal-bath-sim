@@ -7,7 +7,13 @@ from bathsim.profiles.setpoints import Constant, Ramp, Step
 
 
 def test_registered():
-    assert [e.name for e in api.list_setpoints()] == ["constant", "ramp", "step"]
+    assert [e.name for e in api.list_setpoints()] == [
+        "constant",
+        "points",
+        "ramp",
+        "recipe",
+        "step",
+    ]
 
 
 def test_constant_and_step():
