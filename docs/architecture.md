@@ -1,32 +1,20 @@
 # Architecture (as built)
 
-*Living document. Updated at the end of each stage. Stage 1 (open-loop core), Stage 2 (closed loop), Stage 3 (recipes, metrics, `Session`) and Stage 3b ([C++ engine](cpp-engine.md)) are done. Runs are described by [scenario files](scenarios.md).*
+*Living document. Updated at the end of each stage. Stages 1 to 3 and the [C++ engine](engine.md) are done.*
 
-## Blocks
+The simulator has two parts. The **engine** (`engine/`, C++) computes what happens over time. The **interface** (`src/bathsim/`, Python) does everything before and after a run. [The engine page](engine.md) explains how they work together.
 
-```
-           u_W(t) (PiecewiseConstant)                env(t) (Env or PiecewiseConstant of Env)
-                 │                                              │
-                 ▼                                              │
-           DelayLine (model.input_delay_s)                      │
-                 │ delayed watts                                ▼
-                 └──────────────► Stepper = Model (+ Solver) ◄──┘
-                                       │
-                                       ▼
-                              Trajectory (states, outputs, inputs)
-```
-
-That is the open loop, where the heater power is known in advance. In the closed loop, a controller chooses it as the run goes:
+## A run
 
 ```
  Setpoint(t) ──────────────┐
                            ▼
- Sensor ──readings──► Controller ──duty 0..1──► Actuator ──watts──► DelayLine ──► Stepper
+ Sensor ──readings──► Controller ──duty 0..1──► Heater ──watts──► dead time ──► Model + Solver ◄── room(t)
    ▲                                                                                 │
    └──────────────────────────────── T_probe ◄────────────────────────────────────────┘
 ```
 
-`run_closed_loop` jumps from event to event. At any one time the order is: the sensor samples, finished readings reach the controller, the controller decides, the result is recorded. The first decision happens when the first reading is ready (0.75 s), and PWM periods are counted from there.
+The engine jumps from event to event. At any one time the order is: the sensor samples, finished readings reach the controller, the controller decides, the result is recorded. The first decision happens when the first reading is ready (0.75 s), and PWM periods are counted from there.
 
 ```python
 from bathsim import api
@@ -40,88 +28,58 @@ r.decisions["duty"]                                   # one entry per decision
 
 ![Bang-bang and the firmware PID heating to 50 °C](figures/stage2_step.png)
 
-| Block | Module | Swappable by |
-|---|---|---|
-| Model | `bathsim/models/*` (base classes in `core/model.py`) | registry name (`MODELS`) |
-| Parameter set | `bathsim/models/paramsets/*.toml`, `./configs/models/*.toml` | file `<model>__<set>.toml` |
-| Solver | `bathsim/solvers/*` (base class in `core/solver.py`) | registry name (`SOLVERS`) |
-| Sensor | `bathsim/sensors/*` (base class in `core/sensor.py`) | registry name (`SENSORS`) |
-| Actuator | `bathsim/actuators/*` (base class in `core/actuator.py`) | registry name (`ACTUATORS`) |
-| Controller | `bathsim/controllers/*` (base class in `core/controller.py`) | registry name (`CONTROLLERS`) |
-| Controller check against a log | `controllers/replay.py` | (internal) |
-| Delay line, signals | `core/signals.py` | (internal) |
-| Setpoint | `bathsim/profiles/*` (base class in `core/setpoint.py`) | registry name (`SETPOINTS`) |
-| Room temperature | `bathsim/profiles/rooms.py` (base class in `core/room.py`) | registry name (`ROOMS`) |
-| Open-loop runner | `core/openloop.py` | (internal) |
-| Closed-loop runner, Python engine | `core/closedloop.py` | (internal) |
-| [C++ engine](cpp-engine.md) | `cpp/`, called from `cpp_engine.py` | `sim.engine` |
-| Scenario | `core/scenario.py` (`Scenario`, `validate`, `simulate`) | TOML file |
-| Your own controllers | `controllers/loader.py`, and `controllers/compiled.py` for [C++](cpp-controllers.md) | `controller.file` in a scenario |
-| [Session](session.md) for front ends | `session.py` (`Session`, `Event`) | (internal) |
-| Settings list for front ends | `core/settings.py` (`api.describe(scenario)`) | (internal) |
-| Scores | `core/metrics.py` (`compute_metrics`, `compare`) | (internal) |
-| Log loader | `data/logs.py` | (internal) |
-| Public API | `bathsim/api.py` | the only module front ends import |
+`run_open_loop` does the same without a sensor and controller: the heater power is known in advance.
 
-## Interfaces
+## Where things are
 
-**Model** (`ContinuousModel` or `DiscreteModel`)
+**The engine**, in `engine/`. Each block is chosen by name.
 
-| Member | Meaning |
+| Block | File |
 |---|---|
-| `Params` | frozen dataclass; fields declared with `param()` / `option()` carry unit, range, docs, source |
-| `state_names`, `output_names` | state order; output keys (always includes `T_probe`) |
-| `env_inputs` | which `Env` fields the model reads (checked by the runner) |
-| `input_delay_s(p)` | pure dead time; the run loop's `DelayLine` applies it |
-| `derivatives(t, x, u_heater_W, env, p)` | continuous models |
-| `step(x, u_heater_W, env, dt, p)`, `native_dt` | discrete models |
-| `outputs(x, env, p)` | named observables (takes `env` because empirical models add `T_room`) |
-| `initial_state(p, init)` | `rest` / `steady` / `explicit` |
-| optional `hold_power(T_probe, T_room, p)` | steady-state watts; used by `steady` init and future feedforward |
-| optional `linearize(x_op, p)` | `(A, B, C, D)` with inputs ordered as `linear_inputs` |
+| Models | `src/models/`, listed in `src/models.cpp` |
+| Solvers, sensors, heaters | `src/solvers.cpp`, `src/sensor.cpp`, `src/heater.cpp` |
+| Built-in controllers | `controllers/` |
+| Closed loop, open loop | `src/loop.cpp`, `src/open_loop.cpp` |
+| Steady states, linearization | `src/analysis.cpp` |
 
-**Solver**: `advance(model, p, x, u_W, env, t0, t1) -> x1` with input and env held constant. `requires` lists model capabilities it needs; `Stepper` checks them. Options are a `ParamsBase`, so they get GUI metadata too.
+**The interface**, in `src/bathsim/`:
 
-**Sensor**: `sample_time(k)` and `ready_time(k)` say when sample `k` is taken and when its reading arrives. `measure(T_probe) -> float` applies noise and rounding.
+| Part | Module |
+|---|---|
+| Public API, the only module front ends import | `api.py` |
+| The connection to the engine | `engine.py` |
+| Prepare a run and pack its result | `core/closedloop.py`, `core/openloop.py` |
+| [Scenarios](scenarios.md) | `core/scenario.py` |
+| Settings list for front ends, `api.describe(scenario)` | `core/settings.py` |
+| [Session](session.md) for front ends | `session.py` |
+| Targets and room temperatures | `profiles/` |
+| [Your own controllers](controllers.md): compile, load, replay a log | `controllers/` |
+| [Scores](metrics.md) | `core/metrics.py` |
+| Parameter sets, one file `<model>__<set>.toml` each | `paramsets/`, and your own in `configs/models/` and `configs/controllers/` |
+| Logs from the hardware | `data/logs.py` |
 
-**Actuator**: `power(duty, t0, t1, origin) -> [(time, watts), ...]` lists the heater power and every change between `t0` and `t1`. The controller picks one duty per PWM period, so `t0` to `t1` is normally one period:
+## The blocks
 
-```python
->>> from bathsim.actuators.heater import Averaged, SlowPWM
->>> Averaged().power(0.25, 0, 2)
-[(0.0, 45.0)]
->>> SlowPWM().power(0.25, 0, 2)
-[(0.0, 180.0), (0.5, 0.0)]
-```
+**Model:** a list of states, and how fast each one changes for a given heater power, room temperature and stirrer. Its outputs always include `T_probe`.
 
-The averaged heater is accurate up to a PWM period of about 5 s. Use `slow_pwm` for longer periods and for final checks ([study](heater-averaging.md)).
+**Sensor:** when each sample is taken, when its reading is ready, and what noise and rounding do to it.
 
-**Controller**: `update(ctx) -> duty`, called once at the start of each PWM period. `reset(initial_duty)` starts a new run, and `telemetry()` exposes internals such as the P, I and D terms. Controllers are the only blocks that remember things between calls, apart from a sensor's random noise.
+**Heater** (called `actuator` in scenarios): turns the duty of one PWM period into watts. `slow_pwm` switches fully on, then off. `averaged` gives steady power, which is accurate up to a PWM period of about 5 s. Use `slow_pwm` for longer periods and for final checks ([study](heater-averaging.md)).
 
-`ctx` is a `ControlContext`: `t`, `dt`, `setpoint`, `measured`, `readings`, `setpoint_at(t)`, `setpoint_rate` and `signals`. Everything in it must also be available on the ESP32, so true water and plate temperatures are never included.
+**Controller:** picks one duty at the start of each PWM period. Controllers are the only blocks that remember things between calls.
 
-To check a controller against a real run, feed it a log:
+**Setpoint:** straight pieces, each with a start time, start temperature and slope.
 
-```python
-run = api.load_log("data/logs/session_2.csv")
-ps = api.find_param_set("firmware_pid", "session2_2026-07-15")
-out = api.replay_controller(FirmwarePID(ps.params), run)   # compare out.duty with run.duty
-```
-
-**Setpoint**: `pieces()` returns straight pieces (start time, start temperature, slope), and the run loop looks everything up in that list. `end_s` is when the target is finished, or `None`.
-
-**Room**: `value(t)` gives the room temperature. The run loop gets it as one-minute steps.
-
-**Env**: `T_room`, `stirrer_on`, and `signals` (a mapping reserved for measured disturbances such as tote-air temperature).
+**Room:** the room temperature, passed to the engine as one-minute steps.
 
 ## Rules that keep blocks independent
 
-1. Models see heater **watts**, never duty. Duty, PWM and rated power belong to the actuator.
-2. Models never implement delays, quantization, noise or sample timing.
-3. Solvers never see a discontinuity: the runner splits time at every input, delayed-input, env and record change, and looks values up at segment midpoints.
-4. `bathsim.core` never imports matplotlib or Qt. Plotting lives in `bathsim/plotting.py`.
-5. A new calibration is a new parameter-set file, never a code change.
+1. What computes over time is C++, in `engine/`. What happens before or after a run is Python.
+2. Only `engine.py` and `bindings.cpp` cross between the two.
+3. Models see heater **watts**, never duty. Duty, PWM and rated power belong to the heater.
+4. Models never implement delays, rounding, noise or sample timing.
+5. Solvers never see a jump: the loop splits time at every change of input and surroundings ([numerics](numerics.md)).
+6. `bathsim.core` never imports matplotlib or Qt. Plotting lives in `bathsim/plotting.py`.
+7. A new calibration is a new parameter-set file, never a code change.
 
-## Built-in models (Stage 1)
-
-See the generated [model reference](models/reference/README.md). `empirical_sopdt_tote`, `empirical_arx` and a measured-tote-air model arrive with fitting in Stage 4.
+The models are described in the generated [model reference](models/reference/README.md). Models with measured tote air arrive with fitting in Stage 4.

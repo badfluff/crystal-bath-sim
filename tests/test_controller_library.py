@@ -7,7 +7,7 @@ import pytest
 
 from bathsim import engine
 
-SOURCES = Path(__file__).resolve().parents[1] / "cpp" / "tests"
+SOURCES = Path(__file__).resolve().parent / "controllers"
 FLAGS = ["-std=c++17", "-Wall", "-Wextra", "-Werror", f"-I{engine.INCLUDE_DIR}"]
 
 

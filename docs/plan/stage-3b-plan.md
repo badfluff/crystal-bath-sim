@@ -1,7 +1,7 @@
 # Stage 3b implementation plan: the C++ engine
 
 *25 Dec 2026. **Status: approved by Tommy 25 Dec 2026,** with one change: Linux and WSL come first, and native Windows moves to a new Stage 3d (§6).*
-*All four milestones are done (PRs 21 to 24). The engines give identical results on every test scenario, and the 3-day recipe takes about 0.1 s on the cloud machine. The speed on your PC still has to be measured. How it works: [The C++ engine](../cpp-engine.md).*
+*All four milestones are done (PRs 21 to 24). The engines give identical results on every test scenario, and the 3-day recipe takes about 0.1 s on the cloud machine. The speed on your PC still has to be measured. How it works: [The C++ engine](../engine.md).*
 
 *Read with the [roadmap](crystal-bath-simulator-roadmap.md) (Stage 3b in §8), the [Stage 3 plan](stage-3-plan.md) (§6, what crosses into C++) and [architecture](../architecture.md).*
 

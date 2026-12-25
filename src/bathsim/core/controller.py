@@ -4,7 +4,7 @@ During a run the engine calls the library directly, without Python in between. T
 describes a controller and its parameters. It can also make single decisions, for tests and for
 replaying logs.
 
-How to write a controller is explained in docs/cpp-controllers.md.
+How to write a controller is explained in docs/controllers.md.
 """
 
 from __future__ import annotations

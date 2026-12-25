@@ -3,7 +3,7 @@
 //     uv run --extra plot bathsim run configs/scenarios/my_pi.toml
 //
 // The simulator compiles this file by itself, the first
-// time and after every edit. docs/cpp-controllers.md explains the parts.
+// time and after every edit. docs/controllers.md explains the parts.
 #include <bathsim/controller.hpp>
 
 using namespace bathsim;

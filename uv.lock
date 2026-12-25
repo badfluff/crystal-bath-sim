@@ -30,7 +30,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bathsim-engine", directory = "cpp" },
+    { name = "bathsim-engine", directory = "engine" },
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pyqtgraph", marker = "extra == 'gui'", specifier = ">=0.13.7" },
@@ -49,7 +49,7 @@ dev = [
 [[package]]
 name = "bathsim-engine"
 version = "0.0.1"
-source = { directory = "cpp" }
+source = { directory = "engine" }
 
 [[package]]
 name = "colorama"

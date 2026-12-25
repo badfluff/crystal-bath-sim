@@ -1,4 +1,4 @@
-# Running scenarios and writing your own controller
+# Running scenarios
 
 A **scenario** is a TOML file that describes one run completely: the model, controller, target, heater, starting point and length. The same file always gives the same numbers.
 
@@ -26,29 +26,9 @@ To see every value you can set this way, with its range and meaning:
 uv run bathsim settings configs/scenarios/heat_to_50.toml
 ```
 
-## Write your own controller
+## Use your own controller
 
-1. Copy `controllers/my_pi.py` and give the class and its registered name a new name.
-2. Copy `configs/scenarios/my_pi.toml` and point `name` and `file` at your controller.
-3. Run it.
-
-`update(ctx)` is called once at the start of each PWM period and returns a duty from 0 to 1. What `ctx` holds:
-
-| Field | Meaning |
-|---|---|
-| `t`, `dt` | Time now, and seconds since the last decision |
-| `setpoint` | Target now |
-| `setpoint_rate` | Slope of the target now, in °C per hour (negative while cooling) |
-| `measured` | Newest sensor reading |
-| `readings` | Every reading since the last decision, each with `t_sample`, `t_ready` and `T_C` |
-| `setpoint_at(t)` | Target at any other time, to look ahead along a ramp |
-| `signals` | Other measured values, when there are any |
-
-Parameters you declare with `param(...)` can be set under `[controller.params]`. Anything you return from `telemetry()` is saved in the CSV.
-
-Controllers can also be [written in C++](cpp-controllers.md), which makes long runs five to ten times faster.
-
-Loading a scenario with a `file` runs that file, so only run scenarios you trust.
+Controllers are C++ files. [Writing a controller](controllers.md) shows how to start from the example.
 
 ## Recipes
 
@@ -128,9 +108,7 @@ warmest_at_h = 16       # hours after the run starts
 | `[actuator]` | `name` (`averaged` or `slow_pwm`), `period_s`, `P_rated_W` | `averaged`, 2 s, 180 W |
 | `[solver]` | `name` and its options | `rk4` |
 | `[initial]` | `mode` (`rest`, `steady` or `explicit`), `T_room`, `T_probe`, ... | at rest in a 20 °C room |
-| `[sim]` | `t_end_s`, `record_dt_s`, `decide_on`, `seed`, `engine` | `t_end_s`: when the target ends |
-
-`sim.engine` says what does the calculation. `"auto"`, the default, uses the [C++ engine](../cpp/README.md) if it's installed and has every block of the scenario, and Python otherwise. `"cpp"` and `"python"` insist on one of them. The results are the same, and `bathsim run` prints which one ran.
+| `[sim]` | `t_end_s`, `record_dt_s`, `decide_on`, `seed` | `t_end_s`: when the target ends |
 
 Mistakes are all reported together, with the path of each bad value.
 
