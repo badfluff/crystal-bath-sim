@@ -1,9 +1,11 @@
 """Named registries for swappable components (models, solvers, sensors, actuators, ...).
 
-Built-in components register themselves when their package is imported::
+The engine's models, solvers, sensors and actuators are registered by :mod:`bathsim.engine`, and
+controllers by :mod:`bathsim.controllers`. Setpoints and rooms are Python classes that register
+themselves::
 
-    @register_model("theoretical_1node", description="Teaching baseline ...")
-    class Theoretical1Node(ContinuousModel): ...
+    @register_room("day_night", description="A smooth daily cycle ...")
+    class DayNight(Room): ...
 
 Front ends look components up by name (``MODELS.get("theoretical_1node")``) and list them
 (``MODELS.list()``) to fill pickers.
@@ -96,13 +98,13 @@ class Registry[T]:
         return len(self._entries)
 
 
-#: Plant models (``ContinuousModel`` / ``DiscreteModel`` subclasses).
+#: Bath models (:class:`bathsim.engine.Model` subclasses).
 MODELS: Registry[Any] = Registry("model")
-#: ODE solvers (``Solver`` subclasses).
+#: Solvers (:class:`bathsim.engine.Solver` subclasses).
 SOLVERS: Registry[Any] = Registry("solver")
-#: Sensors (``Sensor`` subclasses).
+#: Sensors (:class:`bathsim.engine.Sensor` subclasses).
 SENSORS: Registry[Any] = Registry("sensor")
-#: Actuators (``Actuator`` subclasses).
+#: Actuators (:class:`bathsim.engine.Actuator` subclasses).
 ACTUATORS: Registry[Any] = Registry("actuator")
 #: Controllers (``Controller`` subclasses).
 CONTROLLERS: Registry[Any] = Registry("controller")
@@ -110,31 +112,6 @@ CONTROLLERS: Registry[Any] = Registry("controller")
 SETPOINTS: Registry[Any] = Registry("setpoint")
 #: Room-temperature profiles (``Room`` subclasses).
 ROOMS: Registry[Any] = Registry("room")
-
-
-def register_model(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
-    """Class decorator registering a model in :data:`MODELS`."""
-    return MODELS.decorator(name, description=description, **meta)
-
-
-def register_solver(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
-    """Class decorator registering a solver in :data:`SOLVERS`."""
-    return SOLVERS.decorator(name, description=description, **meta)
-
-
-def register_sensor(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
-    """Class decorator registering a sensor in :data:`SENSORS`."""
-    return SENSORS.decorator(name, description=description, **meta)
-
-
-def register_actuator(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
-    """Class decorator registering an actuator in :data:`ACTUATORS`."""
-    return ACTUATORS.decorator(name, description=description, **meta)
-
-
-def register_controller(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:
-    """Class decorator registering a controller in :data:`CONTROLLERS`."""
-    return CONTROLLERS.decorator(name, description=description, **meta)
 
 
 def register_setpoint(name: str, *, description: str, **meta: Any) -> Callable[[T], T]:

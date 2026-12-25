@@ -13,7 +13,6 @@ from __future__ import annotations
 import logging
 import threading
 import time
-import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -55,7 +54,7 @@ class Event:
     run_started  A run began.
     progress   ``value`` is the finished fraction, from 0 to 1.
     result     ``value`` is the new ``SimResult``.
-    run_failed ``value`` is a message, with the line number if your controller file failed.
+    run_failed ``value`` is a message.
     cancelled  The run was stopped by ``cancel()``.
     pins       A result was pinned or unpinned.
     ========== ==============================================================================
@@ -153,7 +152,7 @@ class Session:
     ) -> None:
         """Switch to another controller, with its default values or those of ``param_set``.
 
-        ``file`` is your own ``.py`` file, found like any other path in Python (relative to the
+        ``file`` is your own ``.cpp`` file, found like any other path in Python (relative to the
         current folder). The scenario stores it relative to its own folder.
         """
         where = "" if file is None else path_from(file, self._scenario.base_dir)
@@ -364,7 +363,7 @@ class Session:
                 self._emit("cancelled")
             raise
         except Exception as exc:
-            self._error = _explain(exc, job.run.scenario.controller_path())
+            self._error = _explain(exc)
             self._emit("run_failed", self._error)
             raise
         self._result = result
@@ -401,15 +400,8 @@ class Session:
                 _log.exception("a session listener failed on %r", kind)
 
 
-def _explain(exc: Exception, controller_file: Path | None) -> str:
-    """A one-line message, with the line of the user's file where it went wrong."""
-    message = str(exc) if isinstance(exc, ValidationError) else f"{type(exc).__name__}: {exc}"
-    if controller_file is not None:
-        file = str(controller_file.resolve())
-        lines = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == file]
-        if lines:
-            message += f" ({controller_file.name}, line {lines[-1]})"
-    return message
+def _explain(exc: Exception) -> str:
+    return str(exc) if isinstance(exc, ValidationError) else f"{type(exc).__name__}: {exc}"
 
 
 __all__ = ["GRACE_S", "Event", "Session"]

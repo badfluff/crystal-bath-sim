@@ -75,7 +75,7 @@ def default_search_dirs() -> list[Path]:
 
 def _registry_for(kind: Kind):
     import bathsim.controllers  # noqa: F401  (registers the built-in controllers)
-    import bathsim.models  # noqa: F401  (registers the built-in models)
+    import bathsim.engine  # noqa: F401  (registers the models)
 
     return CONTROLLERS if kind == "controller" else MODELS
 

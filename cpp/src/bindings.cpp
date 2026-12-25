@@ -24,6 +24,7 @@ using namespace bathsim;
 
 namespace {
 
+using Values = std::vector<double>;
 using SetpointFn = std::function<double(double)>;
 
 nb::list params_of(const ControllerLibrary& lib) {
@@ -50,7 +51,7 @@ std::vector<std::string> telemetry_names_of(const ControllerLibrary& lib) {
 }
 
 // One decision, asked for from Python.
-double update_from_python(CompiledController& c, double t, double dt, double setpoint,
+double update_from_python(Controller& c, double t, double dt, double setpoint,
                           double measured,
                           const std::vector<std::tuple<double, double, double>>& readings,
                           double setpoint_rate, const SetpointFn& setpoint_at) {
@@ -71,7 +72,7 @@ double update_from_python(CompiledController& c, double t, double dt, double set
     return c.update(ctx);
 }
 
-std::vector<double> telemetry_of(const CompiledController& c) {
+std::vector<double> telemetry_of(const Controller& c) {
     std::vector<double> out(static_cast<std::size_t>(c.n_telemetry()));
     c.telemetry(out.data());
     return out;
@@ -92,31 +93,6 @@ nb::object table(std::vector<double>&& values, int columns) {
         data, {rows, static_cast<std::size_t>(columns)}, owner));
 }
 
-// A Python controller: `decide(t, dt, setpoint, measured, readings, setpoint_rate)` gives the
-// duty. Its telemetry stays in Python.
-class PythonController : public Controller {
-public:
-    PythonController(const nb::callable& decide, std::string name)
-        : decide_(decide), name_(std::move(name)) {}
-    std::string name() const override { return name_; }
-    void reset(double) override {}  // done in Python before the run
-    double update(const Context& c) override {
-        nb::gil_scoped_acquire gil;
-        nb::list readings;
-        for (const Reading& r : c.readings) {
-            readings.append(nb::make_tuple(r.t_sample, r.t_ready, r.T_C));
-        }
-        return nb::cast<double>(
-            decide_(c.t, c.dt, c.setpoint, c.measured, readings, c.setpoint_rate));
-    }
-    int n_telemetry() const override { return 0; }
-    void telemetry(double*) const override {}
-
-private:
-    const nb::callable& decide_;
-    std::string name_;
-};
-
 void add_plant(nb::dict& d, PlantRecord&& r) {
     const int n = static_cast<int>(r.applied.size() / 2);
     const auto columns = [n](const std::vector<double>& v) {
@@ -128,7 +104,9 @@ void add_plant(nb::dict& d, PlantRecord&& r) {
     d["applied"] = table(std::move(r.applied), 2);
 }
 
-nb::dict run(const RunInput& in, Controller& controller, const nb::callable& check) {
+nb::dict closed_loop(const RunInput& in, const ControllerLibrary& library, const Values& params,
+                     const nb::callable& check) {
+    Controller controller(library, params);
     RunOutput out;
     {
         nb::gil_scoped_release release;  // other Python threads carry on meanwhile
@@ -145,19 +123,7 @@ nb::dict run(const RunInput& in, Controller& controller, const nb::callable& che
     return d;
 }
 
-nb::dict run_python(const RunInput& in, const nb::callable& decide, std::string name,
-                    const nb::callable& check) {
-    PythonController controller(decide, std::move(name));
-    return run(in, controller, check);
-}
-
-nb::dict run_compiled(const RunInput& in, const ControllerLibrary& library,
-                      const std::vector<double>& params, const nb::callable& check) {
-    CompiledController controller(library, params);
-    return run(in, controller, check);
-}
-
-nb::dict run_known_power(const OpenLoopInput& in) {
+nb::dict open_loop(const OpenLoopInput& in) {
     PlantRecord out;
     {
         nb::gil_scoped_release release;
@@ -235,9 +201,12 @@ Problems check_sensor(const std::string& name, const ParamMap& params) {
     return out;
 }
 
-// ---- asking a model questions -----------------------------------------------------------------
+double first_reading_s(const std::string& name, const ParamMap& params) {
+    const SensorSettings s = make_block(find_block(sensors(), name, "sensor"), params);
+    return Sensor(s, {}).ready_time(0);
+}
 
-using Values = std::vector<double>;
+// ---- asking a model questions -----------------------------------------------------------------
 
 State state_from(const Model& m, const Values& x) {
     if (x.size() != m.state_names().size()) {
@@ -314,7 +283,10 @@ NB_MODULE(_engine, m) {
                      in.env.values.push_back({T_room, stirrer_on});
                  }
              },
-             nb::kw_only(), nb::arg("before"), nb::arg("times"), nb::arg("values"));
+             nb::kw_only(), nb::arg("before"), nb::arg("times"), nb::arg("values"))
+        .def("set_record_times",
+             [](PlantInput& in, std::vector<double> times) { in.record_t_s = std::move(times); },
+             nb::arg("times"));
 
     nb::class_<OpenLoopInput, PlantInput>(m, "OpenLoopInput")
         .def(nb::init<>())
@@ -323,10 +295,7 @@ NB_MODULE(_engine, m) {
                  in.power_t_s = std::move(times);
                  in.power_W = std::move(watts);
              },
-             nb::kw_only(), nb::arg("times"), nb::arg("watts"))
-        .def("set_record_times",
-             [](OpenLoopInput& in, std::vector<double> times) { in.record_t_s = std::move(times); },
-             nb::arg("times"));
+             nb::kw_only(), nb::arg("times"), nb::arg("watts"));
 
     nb::class_<RunInput, PlantInput>(m, "RunInput")
         .def(nb::init<>())
@@ -356,22 +325,17 @@ NB_MODULE(_engine, m) {
              },
              nb::kw_only(), nb::arg("pieces"))
         .def("set_timing",
-             [](RunInput& in, bool decide_every_reading, double t_end_s, double record_dt_s,
-                int n_records) {
+             [](RunInput& in, bool decide_every_reading, double t_end_s) {
                  in.decide_every_reading = decide_every_reading;
                  in.t_end_s = t_end_s;
-                 in.record_dt_s = record_dt_s;
-                 in.n_records = n_records;
              },
-             nb::kw_only(), nb::arg("decide_every_reading"), nb::arg("t_end_s"),
-             nb::arg("record_dt_s"), nb::arg("n_records"));
+             nb::kw_only(), nb::arg("decide_every_reading"), nb::arg("t_end_s"));
 
-    m.def("run_python", &run_python, nb::arg("input"), nb::arg("decide"), nb::arg("name"),
-          nb::arg("check"));
-    m.def("run_compiled", &run_compiled, nb::arg("input"), nb::arg("library"), nb::arg("params"),
-          nb::arg("check"));
-    m.def("run_open_loop", &run_known_power, nb::arg("input"));
+    m.def("run_closed_loop", &closed_loop, nb::arg("input"), nb::arg("library"),
+          nb::arg("params"), nb::arg("check"));
+    m.def("run_open_loop", &open_loop, nb::arg("input"));
     m.def("catalog", &catalog);
+    m.def("first_reading_s", &first_reading_s, nb::arg("name"), nb::arg("params"));
     m.def("check_sensor", &check_sensor, nb::arg("name"), nb::arg("params"));
 
     nb::class_<ControllerLibrary>(m, "ControllerLibrary")
@@ -381,10 +345,10 @@ NB_MODULE(_engine, m) {
         .def_prop_ro("params", &params_of)
         .def_prop_ro("telemetry_names", &telemetry_names_of);
 
-    nb::class_<CompiledController>(m, "CompiledController")
+    nb::class_<Controller>(m, "CompiledController")
         .def(nb::init<const ControllerLibrary&, const std::vector<double>&>(), nb::arg("library"),
              nb::arg("params"))
-        .def("reset", &CompiledController::reset, nb::arg("initial_duty"))
+        .def("reset", &Controller::reset, nb::arg("initial_duty"))
         .def("update", &update_from_python, nb::arg("t"), nb::arg("dt"), nb::arg("setpoint"),
              nb::arg("measured"), nb::arg("readings"), nb::arg("setpoint_rate"),
              nb::arg("setpoint_at"))

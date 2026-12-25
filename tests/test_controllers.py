@@ -2,12 +2,12 @@ import numpy as np
 import pytest
 
 from bathsim import api
-from bathsim.controllers.basic import BangBang, ConstantDuty
-from bathsim.controllers.firmware_pid import FirmwarePID
-from bathsim.core.controller import ControlContext
+from bathsim.core.controller import ControlContext, Reading
 from bathsim.core.paramsets import default_param_set, find_param_set, load_param_set, save_param_set
 from bathsim.core.registry import CONTROLLERS
-from bathsim.core.sensor import Reading
+
+BangBang, ConstantDuty = CONTROLLERS.get("bang_bang"), CONTROLLERS.get("constant_duty")
+FirmwarePID = CONTROLLERS.get("firmware_pid")
 
 
 def rms(a):

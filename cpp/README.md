@@ -5,11 +5,9 @@ An optional package, `bathsim-engine`, that does the same calculations as the Py
 It runs on Linux and WSL, and needs `g++` 8 or newer (`sudo apt install g++`). `uv` fetches the rest.
 
 ```bash
-uv sync --extra cpp     # build and install; run it again after changing a file in cpp/
+uv sync                 # build and install; run it again after changing a file in cpp/
 uv run pytest           # includes the engine's tests once it's installed
 ```
-
-A plain `uv sync` removes the engine again, and everything still works in Python.
 
 **On Windows, use WSL,** with a clone inside its own file system (such as `~/crystal-bath-sim`). A clone shared with Windows doesn't work, because both would use the same `.venv` folder.
 

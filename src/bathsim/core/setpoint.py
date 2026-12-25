@@ -1,8 +1,8 @@
 """Setpoint interface: the target temperature as a function of time.
 
 Every setpoint, whatever its kind, turns into a list of straight :class:`Piece` s: start time,
-start temperature and slope. The run loop only looks things up in that list, so an engine in
-another language needs one lookup function rather than a class for every kind.
+start temperature and slope. The run loop only looks things up in that list, so the
+engine needs one lookup function rather than a class for every kind.
 """
 
 from __future__ import annotations

@@ -58,7 +58,7 @@ from typing import Any
 
 import tomli_w
 
-from bathsim.core.closedloop import ENGINES, SimResult, run_closed_loop
+from bathsim.core.closedloop import SimResult, run_closed_loop
 from bathsim.core.issues import Issue, ValidationError, errors, prefixed
 from bathsim.core.model import InitialConditions, resolve_initial
 from bathsim.core.params import ParamsBase
@@ -138,7 +138,7 @@ class InitialSpec:
 
 @dataclass(frozen=True)
 class SimSpec:
-    """Run length, recording, decision timing, random seed and engine.
+    """Run length, recording, decision timing and random seed.
 
     Without ``t_end_s``, the run lasts until the setpoint's own end.
     """
@@ -147,7 +147,6 @@ class SimSpec:
     record_dt_s: float = 1.0
     decide_on: str = "period"
     seed: int = 0
-    engine: str = "auto"
 
 
 @dataclass(frozen=True)
@@ -387,7 +386,6 @@ class PreparedRun:
         cancel: Callable[[], bool] | None = None,
     ) -> SimResult:
         result = run_closed_loop(**self.arguments, progress=progress, cancel=cancel)
-        result.meta["model"] = self.scenario.model.name
         result.meta["controller_source"] = self.controller_source
         result.scenario = self.scenario
         return result
@@ -418,8 +416,8 @@ def _resolve(scn: Scenario) -> tuple[dict[str, Any], list[Issue]]:
 
     model_cls = _lookup(MODELS, scn.model.name, "model.name", issues)
     if model_cls is not None:
-        kwargs["model"] = model_cls()
-        kwargs["params"] = _params(scn.model, model_cls.Params, "model", issues)
+        p = _params(scn.model, model_cls.Params, "model", issues)
+        kwargs["model"] = model_cls(p) if p is not None else None
 
     controller_cls = _controller_class(scn, issues)
     if controller_cls is not None:
@@ -431,8 +429,7 @@ def _resolve(scn: Scenario) -> tuple[dict[str, Any], list[Issue]]:
         cls = _lookup(registry, spec.name, f"{section}.{_BLOCKS[section][0]}", issues)
         if cls is None:
             continue
-        params_cls = cls.Options if section == "solver" else cls.Params
-        p = _apply(params_cls(), spec.params, section, issues)
+        p = _apply(cls.Params(), spec.params, section, issues)
         kwargs[section] = cls(p) if p is not None else None
 
     profiles: dict[str, Any] = {}
@@ -457,35 +454,22 @@ def _resolve(scn: Scenario) -> tuple[dict[str, Any], list[Issue]]:
         record_dt=scn.sim.record_dt_s,
         decide_on=scn.sim.decide_on,
         seed=scn.sim.seed,
-        engine=scn.sim.engine,
     )
     if room is not None and not errors(issues):
         kwargs["env"] = room.signal(t_end)
     init = _initial(scn, room, issues)
     kwargs["init"] = init
-    if init is not None and kwargs.get("params") is not None:
+    if init is not None and kwargs.get("model") is not None:
         try:
-            resolve_initial(kwargs["model"], kwargs["params"], init)
+            resolve_initial(kwargs["model"], init)
         except ValueError as exc:
             issues.append(Issue("error", "initial", str(exc)))
-    if scn.sim.engine == "cpp" and not errors(issues):
-        from bathsim import cpp_engine
-
-        blocks = (kwargs[k] for k in ("model", "solver", "sensor", "actuator"))
-        reason = cpp_engine.why_not(*blocks)
-        if reason is not None:
-            message = f'{reason}. Use "auto" or "python" to run it anyway'
-            issues.append(Issue("error", "sim.engine", message))
     return kwargs, issues
 
 
 def _load_builtins() -> None:
-    import bathsim.actuators  # noqa: F401
     import bathsim.controllers  # noqa: F401
-    import bathsim.models  # noqa: F401
     import bathsim.profiles  # noqa: F401
-    import bathsim.sensors  # noqa: F401
-    import bathsim.solvers  # noqa: F401
 
 
 def _lookup(registry: Registry, name: Any, path: str, issues: list[Issue]):
@@ -507,13 +491,11 @@ def _controller_class(scn: Scenario, issues: list[Issue]):
     except ControllerFileError as exc:
         issues.append(Issue("error", "controller.file", str(exc)))
         return None
-    if scn.controller.name not in found:
-        have = ", ".join(sorted(found))
-        issues.append(
-            Issue("error", "controller.name", f"{path.name} has no such controller. It has: {have}")
-        )
+    if scn.controller.name != found.name:
+        message = f"{path.name} has no such controller. It has: {found.name}"
+        issues.append(Issue("error", "controller.name", message))
         return None
-    return found[scn.controller.name]
+    return found
 
 
 def _params(
@@ -564,15 +546,12 @@ def _check_sim(sim: SimSpec, t_end: Any, sensor: Any, issues: list[Issue]) -> No
             continue  # already reported, or the setpoint that would give it is broken
         if not _is_number(value) or value <= 0:
             issues.append(Issue("error", f"sim.{name}", f"must be a number > 0, got {value!r}"))
-        elif name == "t_end_s" and sensor is not None and value <= sensor.ready_time(0):
-            message = f"must be later than the first reading, at {sensor.ready_time(0):g} s"
+        elif name == "t_end_s" and sensor is not None and value <= sensor.first_reading_s:
+            message = f"must be later than the first reading, at {sensor.first_reading_s:g} s"
             issues.append(Issue("error", "sim.t_end_s", message))
     if sim.decide_on not in ("period", "reading"):
         message = f"must be 'period' or 'reading', got {sim.decide_on!r}"
         issues.append(Issue("error", "sim.decide_on", message))
-    if sim.engine not in ENGINES:
-        message = f"must be one of {', '.join(map(repr, ENGINES))}, got {sim.engine!r}"
-        issues.append(Issue("error", "sim.engine", message))
     if isinstance(sim.seed, bool) or not isinstance(sim.seed, int) or sim.seed < 0:
         issues.append(Issue("error", "sim.seed", f"must be a whole number >= 0, got {sim.seed!r}"))
 

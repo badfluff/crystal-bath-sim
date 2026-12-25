@@ -6,8 +6,6 @@ from reference_runs import RESULTS, closed_loop_arrays, open_loop, open_loop_arr
 
 from bathsim import api
 
-pytest.importorskip("bathsim_engine", reason="needs `uv sync --extra cpp`")
-
 SCENARIOS = scenarios()
 
 #: Different computers round the last digits differently, which can grow a little in a long run.
@@ -23,9 +21,7 @@ def compare(name, arrays):
 
 @pytest.mark.parametrize("name", SCENARIOS)
 def test_scenario(name):
-    result = api.simulate(SCENARIOS[name])
-    assert result.meta["engine"] == "cpp"
-    compare(name, closed_loop_arrays(result))
+    compare(name, closed_loop_arrays(api.simulate(SCENARIOS[name])))
 
 
 @pytest.mark.parametrize("model", [e.name for e in api.list_models()])

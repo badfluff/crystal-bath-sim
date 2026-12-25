@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from bathsim.controllers.loader import ControllerFileError, load_controller_file
-from bathsim.core.closedloop import ENGINES
 from bathsim.core.issues import Issue
 from bathsim.core.params import OptionMeta, ParamsBase
 from bathsim.core.paramsets import list_param_sets
@@ -133,11 +132,12 @@ def _controller(scn: Scenario) -> Iterable[Setting]:
         classes = {n: CONTROLLERS.get(n) for n in names}
     else:
         try:
-            classes = load_controller_file(path)
+            cls = load_controller_file(path)
+            classes = {cls.name: cls}
         except ControllerFileError:
             pass  # validate() reports it
     yield _named("controller.name", spec.name, sorted(classes), "Which controller")
-    doc = "Your own .py or .cpp file, relative to the scenario file (empty = built-in controllers)"
+    doc = "Your own .cpp file, relative to the scenario file (empty = built-in controllers)"
     yield Setting("controller.file", "text", spec.file, doc, is_set=bool(spec.file))
     if spec.name in classes:
         yield _param_set("controller", spec)
@@ -157,8 +157,7 @@ def _block(scn: Scenario, section: str) -> Iterable[Setting]:
     yield _named(path, spec.name, registry.names(), f"Which {section}", _BLOCKS[section][1])
     if spec.name in registry:
         cls = registry.get(spec.name)
-        p = cls.Options() if section == "solver" else cls.Params()
-        yield from _params(p, spec.params, section)
+        yield from _params(cls.Params(), spec.params, section)
 
 
 def _setpoint_or_room(scn: Scenario, section: str) -> Iterable[Setting]:
@@ -258,8 +257,6 @@ def _sim(scn: Scenario) -> Iterable[Setting]:
     yield _named("sim.decide_on", sim.decide_on, ("period", "reading"), doc, SimSpec.decide_on)
     doc = "Random seed for the sensor's noise"
     yield Setting("sim.seed", "integer", sim.seed, doc, "", 0, is_set=sim.seed != SimSpec.seed)
-    doc = "What does the calculation (auto = C++ if it can, otherwise Python)"
-    yield _named("sim.engine", sim.engine, ENGINES, doc, SimSpec.engine)
 
 
 __all__ = ["Setting", "describe_scenario"]

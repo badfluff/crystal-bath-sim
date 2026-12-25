@@ -86,7 +86,7 @@ def test_parameter_set_values_are_shown():
 def test_your_own_controller_is_described():
     s = by_path(api.load_scenario(ROOT / "configs" / "scenarios" / "my_pi.toml"))
     assert s["controller.name"].choices == ("my_pi",)
-    assert s["controller.params.Kp"].doc and s["controller.file"].value.endswith("my_pi.py")
+    assert s["controller.params.Kp"].doc and s["controller.file"].value.endswith("my_pi.cpp")
 
 
 def test_mistakes_are_shown_not_raised():
@@ -103,8 +103,8 @@ def test_mistakes_are_shown_not_raised():
     assert s["controller.params.Kp"].value == "big" and "controller.params.typo" not in s
     assert s["setpoint.segments[0].to_C"].value is None
     assert s["setpoint.segments[1].kind"].value == "zigzag"
-    missing = by_path(scenario(controller={"name": "x", "file": "none.py"}))
-    assert missing["controller.file"].value == "none.py"
+    missing = by_path(scenario(controller={"name": "x", "file": "none.cpp"}))
+    assert missing["controller.file"].value == "none.cpp"
     for setpoint in ({"kind": "recipe"}, {"kind": "points"}, {"kind": "nope"}):
         assert by_path(scenario(setpoint=setpoint))["setpoint.kind"].value == setpoint["kind"]
 
@@ -124,7 +124,7 @@ def test_cli_settings(capsys):
 
 
 def test_progress_rises_to_one_and_changes_nothing():
-    scn = scenario(sim={"t_end_s": 3600, "engine": "python"})  # slow enough to see progress
+    scn = scenario(sim={"t_end_s": 3e6, "record_dt_s": 60})  # slow enough to see progress
     seen = []
     a, b = api.simulate(scn, progress=seen.append), api.simulate(scn)
     assert seen == sorted(seen) and seen[0] == 0 and seen[-1] == 1 and len(seen) > 2

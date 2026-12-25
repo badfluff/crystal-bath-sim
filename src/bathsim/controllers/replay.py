@@ -11,8 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from bathsim.core.controller import ControlContext, Controller
-from bathsim.core.sensor import Reading
+from bathsim.core.controller import ControlContext, Controller, Reading
 from bathsim.data.logs import MeasuredRun
 
 #: The firmware limits the time step it hands the PID to this range (``DT_MIN_S``, ``DT_MAX_S``).

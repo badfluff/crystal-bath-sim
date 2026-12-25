@@ -29,7 +29,7 @@ RunOutput run_loop(const RunInput& in, Controller& controller, const Check& chec
 
     RunOutput out;
     out.n_decision_columns = 5 + n_telemetry;
-    out.plant.reserve(plant.model(), static_cast<std::size_t>(in.n_records));
+    out.plant.reserve(plant.model(), in.record_t_s.size());
     out.power = {0.0, in.u_before_W};
 
     controller.reset(in.duty_before);
@@ -76,14 +76,14 @@ RunOutput run_loop(const RunInput& in, Controller& controller, const Check& chec
         out.decisions.insert(out.decisions.end(), telemetry.begin(), telemetry.end());
     };
 
-    long k_sample = 0, k_decide = 0, k_record = 0;
+    long k_sample = 0, k_decide = 0;
+    std::size_t k_record = 0;
     double t_decide = origin;
-    for (long n_events = 0; k_record < in.n_records; ++n_events) {
+    for (long n_events = 0; k_record < in.record_t_s.size(); ++n_events) {
         if (n_events % kCheckEvery == 0) check(plant.time());
         const double t_sample = sensor.sample_time(k_sample);
         const double t_ready = converting.empty() ? kInf : converting.front().t_ready;
-        const double t_record =
-            std::min(static_cast<double>(k_record) * in.record_dt_s, in.t_end_s);
+        const double t_record = in.record_t_s[k_record];
         const double t = std::min({t_sample, t_ready, t_decide, t_record});
         plant.advance_to(t);
         const double now = t + kTol;

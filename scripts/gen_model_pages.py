@@ -1,15 +1,28 @@
-"""Generate docs/models/reference/<model>.md from the registry and Params metadata.
+"""Generate docs/models/reference/<model>.md from what the engine says about its models.
 
 Run after changing a model's parameters:  uv run python scripts/gen_model_pages.py
 """
 
+import itertools
 from pathlib import Path
 
 from bathsim import api
 from bathsim.core.params import OptionMeta
 from bathsim.core.registry import MODELS
 
-OUT = Path(__file__).resolve().parents[1] / "docs" / "models" / "reference"
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "docs" / "models" / "reference"
+SOURCES = ROOT / "cpp" / "src" / "models"
+
+
+def notes(name: str) -> str:
+    """The comment at the top of the C++ file that has the model."""
+    for path in sorted(SOURCES.glob("*.cpp")):
+        text = path.read_text(encoding="utf-8")
+        if f'"{name}"' in text:
+            top = itertools.takewhile(lambda line: line.startswith("//"), text.splitlines())
+            return "\n".join(line[2:].removeprefix(" ") for line in top)
+    raise ValueError(f"no file in {SOURCES} has {name}")
 
 
 def page(name: str) -> str:
@@ -26,8 +39,6 @@ def page(name: str) -> str:
         f"- **Family:** {entry.meta.get('family', '?')}",
         f"- **States:** {', '.join(f'`{s}`' for s in cls.state_names)}",
         f"- **Outputs:** {', '.join(f'`{s}`' for s in cls.output_names)}",
-        f"- **Env inputs:** {', '.join(f'`{s}`' for s in cls.env_inputs)}",
-        f"- **Capabilities:** {', '.join(sorted(api.model_capabilities(name))) or 'none'}",
         f"- **Default parameter set:** `{ps.label}`",
         "",
         "| Parameter | Default | Unit | Min | Max | Description | Source |",
@@ -45,8 +56,7 @@ def page(name: str) -> str:
                 f"| `{info.name}` | {info.value:g} | {m.unit} | {m.min:g} | {m.max:g} | "
                 f"{m.doc} | {m.source} |"
             )
-    doc = (cls.__module__ and __import__(cls.__module__, fromlist=["x"]).__doc__) or ""
-    lines += ["", "## Notes from the source", "", "```text", doc.strip(), "```", ""]
+    lines += ["", "## Notes from the source", "", "```text", notes(name), "```", ""]
     return "\n".join(lines)
 
 

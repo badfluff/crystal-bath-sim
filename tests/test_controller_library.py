@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-engine = pytest.importorskip("bathsim_engine", reason="needs `uv sync --extra cpp`")
+from bathsim import engine
 
 SOURCES = Path(__file__).resolve().parents[1] / "cpp" / "tests"
 FLAGS = ["-std=c++17", "-Wall", "-Wextra", "-Werror", f"-I{engine.INCLUDE_DIR}"]

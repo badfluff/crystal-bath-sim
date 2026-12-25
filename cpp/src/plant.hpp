@@ -20,6 +20,7 @@ struct PlantInput {
     double u_before_W = 0;  // heater power before the start
     Solver solver;
     EnvSignal env;
+    std::vector<double> record_t_s;  // when to store the state, in time order
 };
 
 class Plant {

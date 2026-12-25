@@ -31,9 +31,7 @@ struct RunInput : PlantInput {
     HeaterSettings heater;
     PieceTable target;
     bool decide_every_reading = false;  // instead of once per PWM period
-    double t_end_s = 0;
-    double record_dt_s = 1;
-    int n_records = 0;  // record k is at k·record_dt_s, but never after t_end_s
+    double t_end_s = 0;  // no decisions from here on
 };
 
 // Tables are stored row after row.

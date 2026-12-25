@@ -75,4 +75,3 @@ t_end_s = 1398.977200270765
 record_dt_s = 9.714433608768285
 decide_on = "reading"
 seed = 13
-engine = "auto"

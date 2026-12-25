@@ -1,8 +1,8 @@
 // An example C++ controller to copy and change. Try it with:
 //
-//     uv run --extra plot bathsim run configs/scenarios/my_pi_cpp.toml
+//     uv run --extra plot bathsim run configs/scenarios/my_pi.toml
 //
-// It is the same controller as my_pi.py. The simulator compiles this file by itself, the first
+// The simulator compiles this file by itself, the first
 // time and after every edit. docs/cpp-controllers.md explains the parts.
 #include <bathsim/controller.hpp>
 

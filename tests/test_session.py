@@ -5,26 +5,11 @@ import time
 
 import numpy as np
 import pytest
+from helpers import write_level
 
 from bathsim import api
 from bathsim.core.scenario import Scenario
 
-CONTROLLER = """
-from dataclasses import dataclass
-from bathsim.core.controller import Controller
-from bathsim.core.params import ParamsBase, param
-from bathsim.core.registry import register_controller
-
-@dataclass(frozen=True)
-class P(ParamsBase):
-    level: float = param(0.3, unit="", min=0, max=1, doc="duty")
-
-@register_controller("mine", description="test")
-class C(Controller):
-    Params = P
-    def update(self, ctx):
-        {body}
-"""
 LONG = 3e6  # seconds of bath time: far more than any test waits for
 
 
@@ -57,9 +42,8 @@ def wait_until(condition, timeout=10):
         time.sleep(0.005)
 
 
-def write(path, body):
-    path.write_text(CONTROLLER.format(body=body), encoding="utf-8")
-    return path
+def write(path, value=0.3, extra=""):
+    return write_level(path, name="mine", value=value, extra=extra)
 
 
 # ---- editing and undo --------------------------------------------------------------------
@@ -272,29 +256,29 @@ def test_broken_listeners_are_ignored_and_can_be_removed(s, caplog):
 
 
 def test_editing_the_controller_file(s, tmp_path, monkeypatch):
-    f = write(tmp_path / "mine.py", "return self.p.level")
+    f = write(tmp_path / "mine.cpp", extra=" + 0")
     monkeypatch.chdir(tmp_path)
-    s.choose_controller("mine", file="mine.py")
+    s.choose_controller("mine", file="mine.cpp")
     assert s.run()["duty"][-1] == 0.3 and s.is_current
     s.pin("old")
-    write(f, "return 0.6")
+    write(f, value=0.6)
     assert not s.is_current
     s.events.clear()
     s.reload_controller()
     assert kinds(s) == ["scenario"]
     assert s.run()["duty"][-1] == 0.6 and s.is_current
-    assert "self.p.level" in s.pinned["old"].meta["controller_source"]
+    assert "level + 0" in s.pinned["old"].meta["controller_source"]
     f.unlink()
     assert not s.is_current and [i.path for i in s.issues] == ["controller.file"]
 
 
-def test_a_crashing_controller_is_reported_with_its_line(s, tmp_path):
-    s.choose_controller("mine", file=write(tmp_path / "mine.py", "return 1 / (ctx.t < 20)"))
+def test_a_failing_controller_is_reported(s, tmp_path):
+    s.choose_controller("mine", file=write(tmp_path / "mine.cpp", extra=" / 0.0"))
     s.run_async()
     assert s.wait(10)
-    assert s.error == "ZeroDivisionError: division by zero (mine.py, line 15)"
+    assert s.error == "ValueError: mine returned inf at t = 0.75 s"
     assert s.events[-1] == api.Event("run_failed", s.error)
-    with pytest.raises(ZeroDivisionError):
+    with pytest.raises(ValueError, match="mine returned inf"):
         s.run()
     s.choose_controller("bang_bang")
     s.run_async()
@@ -307,6 +291,6 @@ def test_reload_needs_a_file(s):
 
 
 def test_saving_keeps_the_controller_findable(s, tmp_path):
-    s.choose_controller("mine", file=write(tmp_path / "mine.py", "return 0.5"))
+    s.choose_controller("mine", file=write(tmp_path / "mine.cpp", value=0.5))
     saved = api.load_scenario(s.save(tmp_path / "out" / "tuned.toml"))
-    assert saved.controller.file == "../mine.py" and api.validate(saved) == []
+    assert saved.controller.file == "../mine.cpp" and api.validate(saved) == []
