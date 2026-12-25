@@ -36,7 +36,7 @@ def load_controller_file(path: str | Path) -> dict[str, Any]:
     except OSError as exc:
         raise ControllerFileError(f"can't read {path}: {exc.strerror or exc}") from None
     if path not in _loaded or _loaded[path][0] != text:
-        _loaded[path] = (text, _run(path))
+        _loaded[path] = (text, _run(path, text))
     entries = _loaded[path][1]
     for name, entry in entries.items():
         if name in CONTROLLERS:
@@ -45,7 +45,12 @@ def load_controller_file(path: str | Path) -> dict[str, Any]:
     return {name: entry.obj for name, entry in entries.items()}
 
 
-def _run(path: Path) -> dict[str, RegistryEntry]:
+def loaded_source(path: str | Path) -> str:
+    """The text of the version that :func:`load_controller_file` loaded last."""
+    return _loaded[Path(path).resolve()][0]
+
+
+def _run(path: Path, text: str) -> dict[str, RegistryEntry]:
     """Execute the file and collect what it registers, leaving the registry as it was."""
     from_files = {name for _, entries in _loaded.values() for name in entries}
     set_aside = [CONTROLLERS.entry(n) for n in from_files if n in CONTROLLERS]
@@ -60,7 +65,7 @@ def _run(path: Path) -> dict[str, RegistryEntry]:
     sys.modules[module_name] = module  # dataclasses look their module up here
     try:
         # Compile from the text rather than exec_module, which could reuse stale bytecode.
-        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), module.__dict__)
+        exec(compile(text, str(path), "exec"), module.__dict__)
         found = {n: CONTROLLERS.entry(n) for n in CONTROLLERS.names() if n not in before}
     except Exception as exc:
         del sys.modules[module_name]

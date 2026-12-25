@@ -1,8 +1,7 @@
 """Public API of the backend.
 
 The GUI, CLI scripts and notebooks use this module and nothing else (roadmap section 5).
-Stage 1 exposes the open-loop pieces. Stage 2 adds the closed loop (``Scenario`` and
-``simulate()``), and Stage 7 adds ``Session`` for the GUI.
+Scripts use ``Scenario`` and ``simulate()``. Interactive front ends use ``Session``.
 
 Example::
 
@@ -64,6 +63,7 @@ from bathsim.core.setpoint import Phase
 from bathsim.core.settings import Setting, describe_scenario
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.data.logs import MeasuredRun, load_log
+from bathsim.session import Event, Session
 
 
 def list_models() -> list[RegistryEntry]:
@@ -130,6 +130,7 @@ __all__ = [
     "Controller",
     "ControllerReplay",
     "Env",
+    "Event",
     "InitialConditions",
     "Issue",
     "MeasuredRun",
@@ -140,6 +141,7 @@ __all__ = [
     "Phase",
     "PiecewiseConstant",
     "Scenario",
+    "Session",
     "Setting",
     "SimResult",
     "SimulationCancelled",

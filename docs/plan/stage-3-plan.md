@@ -194,7 +194,7 @@ s.save("tuned.toml")
 
 ### 5.1 Editing and undo
 
-- **Impossible edits are refused,** such as an unknown path. **Bad values are kept and listed in `s.issues`,** and `run` refuses until they are fixed **[S3-D8]**. That lets you pass through an invalid state on the way to a valid one, like a form showing a field in red.
+- **Impossible edits are refused,** such as an unknown section. **Bad values are kept and listed in `s.issues`,** and `run` refuses until they are fixed **[S3-D8]**. That lets you pass through an invalid state on the way to a valid one, like a form showing a field in red.
 - Undo is cheap because scenarios never change in place: it is a list of earlier ones.
 - **A slider drag is one undo step.** The front end wraps it in `s.begin_edit()` and `s.end_edit()`, which match the pressed and released events of a slider.
 
