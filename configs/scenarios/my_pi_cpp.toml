@@ -1,0 +1,19 @@
+# The same run as my_pi.toml, with the C++ version of the controller.
+
+[controller]
+name = "my_pi"
+file = "../../controllers/my_pi.cpp"  # relative to this file
+
+[controller.params]
+Kp = 0.05
+Ki = 0.00002
+
+[setpoint]
+kind = "constant"
+T_C = 50
+
+[initial]
+T_room = 20.6
+
+[sim]
+t_end_s = 14400

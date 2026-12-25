@@ -5,13 +5,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import EXAMPLES
 
 from bathsim import api
 from bathsim.__main__ import main
 from bathsim.core.scenario import Scenario
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLES = sorted((ROOT / "configs" / "scenarios").glob("*.toml"))
 
 
 def scenario(base_dir=None, **sections):

@@ -56,7 +56,7 @@ r.decisions["duty"]                                   # one entry per decision
 | Closed-loop runner, Python engine | `core/closedloop.py` | (internal) |
 | C++ engine | `cpp/`, called from `cpp_engine.py` | `sim.engine` |
 | Scenario | `core/scenario.py` (`Scenario`, `validate`, `simulate`) | TOML file |
-| Your own controllers | `controllers/loader.py` | `controller.file` in a scenario |
+| Your own controllers | `controllers/loader.py`, and `controllers/compiled.py` for [C++](cpp-controllers.md) | `controller.file` in a scenario |
 | [Session](session.md) for front ends | `session.py` (`Session`, `Event`) | (internal) |
 | Settings list for front ends | `core/settings.py` (`api.describe(scenario)`) | (internal) |
 | Scores | `core/metrics.py` (`compute_metrics`, `compare`) | (internal) |

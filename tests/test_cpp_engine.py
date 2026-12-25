@@ -192,7 +192,7 @@ def test_cancel_and_progress():
     with pytest.raises(api.SimulationCancelled, match="cancelled at t = "):
         run(t_end=1e5, cancel=cancel, engine="cpp")
     seen = []
-    run(t_end=1e5, progress=seen.append, engine="cpp")
+    run(t_end=1e6, record_dt=60, progress=seen.append, engine="cpp")
     assert seen == sorted(seen) and seen[0] == 0 and seen[-1] == 1 and len(seen) > 2
 
 

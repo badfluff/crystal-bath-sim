@@ -27,3 +27,15 @@ target_link_libraries(_engine PRIVATE core)
 
 install(TARGETS _engine DESTINATION bathsim_engine)
 install(DIRECTORY include/ DESTINATION bathsim_engine/include)
+
+# The built-in controllers. Each file becomes its own small library, like a user's controller.
+file(GLOB controllers CONFIGURE_DEPENDS controllers/*.cpp)
+foreach(source ${controllers})
+  get_filename_component(name ${source} NAME_WE)
+  add_library(${name} MODULE ${source})
+  set_target_properties(${name} PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+  target_include_directories(${name} PRIVATE include)
+  target_compile_options(${name} PRIVATE
+    -ffp-contract=off -Wall -Wextra $<$<BOOL:${BATHSIM_WERROR}>:-Werror>)
+  install(TARGETS ${name} DESTINATION bathsim_engine/controllers)
+endforeach()

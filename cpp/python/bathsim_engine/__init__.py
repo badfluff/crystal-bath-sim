@@ -7,11 +7,12 @@ from bathsim_engine._engine import (
     ControllerLibrary,
     RunInput,
     model_names,
-    run,
+    run_compiled,
+    run_python,
 )
 
 #: Raised whenever ``bathsim`` needs a newer engine. ``bathsim.cpp_engine`` expects the same number.
-VERSION = 1
+VERSION = 2
 
 #: Folder to give a compiler as ``-I``, for ``#include <bathsim/controller.hpp>``.
 INCLUDE_DIR = Path(__file__).parent / "include"
@@ -23,5 +24,6 @@ __all__ = [
     "ControllerLibrary",
     "RunInput",
     "model_names",
-    "run",
+    "run_compiled",
+    "run_python",
 ]
