@@ -1,0 +1,74 @@
+[model]
+name = "theoretical_3node"
+
+[model.params]
+V_water_L = 1.545051942459242
+rho_liquid_kg_per_L = 0.9
+c_liquid_J_per_kgK = 2984.3429240284254
+C_beaker_J_per_K = 238.2035693604579
+C_plate_J_per_K = 577.7609457591736
+R_plate_water_K_per_W = 0.4903174320681237
+tau_probe_s = 17.687286835373875
+P_stir_W = 1.2314962407782999
+k_evap_W_per_kPa = 0.016733906240879587
+rh_surround = 0.7418715264735971
+eps = 0.460591921093048
+A_rad_m2 = 0.03022555083310615
+radiation = "lumped"
+R_plate_room_K_per_W = 2.5875449428781008
+R_water_room_K_per_W = 2.351295544255602
+
+[controller]
+name = "bang_bang"
+
+[controller.params]
+hysteresis_C = 0.4679846314042288
+
+[setpoint]
+kind = "points"
+t_h = [
+    0.0,
+    0.09236577841720744,
+    0.09693227445215535,
+    0.12067607254234114,
+    0.12857262427556487,
+]
+T_C = [
+    33.85259189961208,
+    31.546967806663467,
+    31.012530684979506,
+    32.184344154453754,
+    30.785258495352114,
+]
+
+[room]
+kind = "day_night"
+mean_C = 18.658399146677958
+swing_C = 4.601793074899579
+
+[sensor]
+name = "ds18b20"
+sample_period_s = 0.6377741334884819
+conversion_s = 0.2792697322012064
+resolution_C = 0.0625
+noise_std_C = 0.0
+
+[actuator]
+name = "slow_pwm"
+period_s = 21.653962723518568
+P_rated_W = 353.45870426739447
+
+[solver]
+name = "euler"
+max_step_s = 0.3451398270466875
+
+[initial]
+mode = "steady"
+T_probe = 33.20860789418323
+
+[sim]
+t_end_s = 1734.1438659988492
+record_dt_s = 14.485998076742746
+decide_on = "period"
+seed = 8
+engine = "auto"

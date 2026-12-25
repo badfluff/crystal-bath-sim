@@ -1,0 +1,63 @@
+[model]
+name = "empirical_fopdt"
+
+[model.params]
+K_K_per_W = 1.715996290201791
+tau1_s = 11544.614178872784
+theta_s = 65.52703888704436
+
+[controller]
+name = "firmware_pid"
+
+[controller.params]
+Kp = 0.061291209736884636
+Ki = 0.00041614225492237443
+Kd_rising = 13.0358096499067
+Kd_falling = 5.050034190792113
+deriv_window_s = 20.596565068461455
+integral_band_C = 3.694427615859569
+
+[setpoint]
+kind = "points"
+t_h = [
+    0.0,
+    0.233584376955426,
+    0.27418160440665695,
+    0.3581571913200202,
+    0.38115671126559664,
+]
+T_C = [
+    58.63126918478187,
+    54.595842107925925,
+    55.58054833528443,
+    58.1532469997207,
+    56.11196886336286,
+]
+
+[room]
+kind = "day_night"
+mean_C = 19.2146474011263
+swing_C = 6.682907458007323
+
+[sensor]
+name = "ideal"
+sample_period_s = 1.0861131626104548
+
+[actuator]
+name = "averaged"
+period_s = 1.2153608726730418
+P_rated_W = 103.82874626006952
+
+[solver]
+name = "euler"
+max_step_s = 0.6430715634755746
+
+[initial]
+mode = "rest"
+
+[sim]
+t_end_s = 344.20025823138826
+record_dt_s = 18.549992084856076
+decide_on = "reading"
+seed = 14
+engine = "auto"

@@ -29,7 +29,7 @@ from bathsim.sensors.ideal import Ideal
 from bathsim.solvers.fixed_step import RK4, Euler
 
 #: The ``bathsim_engine.VERSION`` this file was written for.
-VERSION = 2
+VERSION = 3
 
 #: Python class -> name in C++. A subclass doesn't count, since it may behave differently.
 MODELS = {
@@ -100,13 +100,65 @@ def loop(run: Any, check: Callable[[float], None]) -> Any:
     u_applied, T_room = _columns(raw["applied"])
     return LoopOutput(
         states=raw["states"],
-        outputs=dict(zip(raw["output_names"], _columns(raw["outputs"]), strict=True)),
+        outputs=dict(zip(run.model.output_names, _columns(raw["outputs"]), strict=True)),
         u_applied_W=u_applied,
         T_room=T_room,
         decisions=decisions,
         readings=dict(zip(("t_sample", "t_ready", "T_C"), _columns(raw["readings"]), strict=True)),
         power_t=power_t,
         power_W=power_W,
+    )
+
+
+def model(name: str, params: Any) -> Any:
+    """The C++ model, for questions that need no run: derivatives, steady states and so on."""
+    import bathsim_engine
+
+    return bathsim_engine.Model(name, _model_params(params))
+
+
+def open_loop(
+    *,
+    model: Any,
+    params: Any,
+    solver: Any,
+    env: Any,
+    x0: np.ndarray,
+    u_before_W: float,
+    power: Any,
+    record_times: np.ndarray,
+) -> dict[str, np.ndarray]:
+    """A run with known heater power: tables ``states``, ``outputs`` and ``applied``.
+
+    ``applied`` has the delayed heater power and the room temperature. ``power`` and ``env`` are
+    :class:`~bathsim.core.signals.PiecewiseConstant`. Power before t = 0 is ``u_before_W``.
+    """
+    import bathsim_engine
+
+    x = bathsim_engine.OpenLoopInput()
+    _set_plant(x, model, params, solver, env, x0, u_before_W)
+    later = [(t, w) for t, w in zip(power.times.tolist(), power.values, strict=True) if t > 0]
+    changes = [(0.0, power.value_at(0.0)), *later]
+    x.set_power(times=[t for t, _ in changes], watts=[float(w) for _, w in changes])
+    x.set_record_times(record_times.tolist())
+    return bathsim_engine.run_open_loop(x)
+
+
+def _set_plant(
+    x: Any, model: Any, params: Any, solver: Any, env: Any, x0: np.ndarray, u_before_W: float
+) -> None:
+    """The part of the input that every kind of run needs."""
+    x.set_model(
+        name=MODELS[type(model)],
+        params=_model_params(params),
+        x0=x0.tolist(),
+        u_before_W=u_before_W,
+    )
+    x.set_solver(name=SOLVERS[type(solver)], max_step_s=solver.options.max_step_s)
+    x.set_env(
+        before=_env(env.before),
+        times=env.times.tolist(),
+        values=[_env(e) for e in env.values],
     )
 
 
@@ -119,14 +171,7 @@ def _input(run: Any) -> Any:
     import bathsim_engine
 
     x = bathsim_engine.RunInput()
-    x.set_model(
-        name=MODELS[type(run.model)],
-        params=_model_params(run.params),
-        x0=run.x0.tolist(),
-        u_before_W=run.u_before_W,
-        duty_before=run.duty_before,
-    )
-    x.set_solver(name=SOLVERS[type(run.solver)], max_step_s=run.solver.options.max_step_s)
+    _set_plant(x, run.model, run.params, run.solver, run.env, run.x0, run.u_before_W)
     s = run.sensor.p
     noise_std = getattr(s, "noise_std_C", 0.0)
     x.set_sensor(
@@ -141,11 +186,7 @@ def _input(run: Any) -> Any:
         switching=isinstance(run.actuator, SlowPWM),
         P_rated_W=heater.P_rated_W,
         period_s=heater.period_s,
-    )
-    x.set_env(
-        before=_env(run.env.before),
-        times=run.env.times.tolist(),
-        values=[_env(e) for e in run.env.values],
+        duty_before=run.duty_before,
     )
     x.set_target(pieces=[(p.t_start_s, p.T_start_C, p.rate_C_per_h) for p in run.target.pieces])
     x.set_timing(

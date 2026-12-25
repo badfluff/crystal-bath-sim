@@ -1,0 +1,62 @@
+[model]
+name = "theoretical_1node"
+
+[model.params]
+C_water_J_per_K = 4033.408488828225
+R_water_room_K_per_W = 1.2535612283281117
+
+[controller]
+name = "firmware_pid"
+
+[controller.params]
+Kp = 0.02736319114270254
+Ki = 0.00015117447848784525
+Kd_rising = 23.721666642620963
+Kd_falling = 9.771178551437131
+deriv_window_s = 44.51162609188682
+integral_band_C = 2.3232903764831407
+
+[setpoint]
+kind = "points"
+t_h = [
+    0.0,
+    0.013293867233798606,
+    0.4301968245914423,
+    0.45769006024525377,
+    0.4591188145243812,
+]
+T_C = [
+    54.55802471514209,
+    52.12110892679485,
+    54.77051338485985,
+    52.00450580609509,
+    55.02156797957415,
+]
+
+[room]
+kind = "day_night"
+mean_C = 24.87740746894577
+swing_C = 9.862385492802385
+
+[sensor]
+name = "ideal"
+sample_period_s = 0.9460524760591847
+
+[actuator]
+name = "averaged"
+period_s = 26.52101823980127
+P_rated_W = 369.4835181243713
+
+[solver]
+name = "rk4"
+max_step_s = 1.7525912563378243
+
+[initial]
+mode = "rest"
+
+[sim]
+t_end_s = 1684.8573121053307
+record_dt_s = 2.067696363129957
+decide_on = "reading"
+seed = 9
+engine = "auto"

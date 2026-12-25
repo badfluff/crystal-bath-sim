@@ -1,0 +1,78 @@
+[model]
+name = "theoretical_4node"
+
+[model.params]
+V_water_L = 1.958306999040344
+rho_liquid_kg_per_L = 0.9
+c_liquid_J_per_kgK = 4200.0
+C_beaker_J_per_K = 117.70741578150839
+C_plate_J_per_K = 458.9981024840573
+R_plate_water_K_per_W = 0.621350601648034
+tau_probe_s = 8.811543530868276
+P_stir_W = 2.049823105741183
+k_evap_W_per_kPa = 0.011761562784521352
+rh_surround = 1.0
+eps = 0.8973431694389097
+A_rad_m2 = 0.03315483204329799
+radiation = "lumped"
+C_tote_J_per_K = 5829.689638290663
+R_plate_tote_K_per_W = 3.163779312209853
+R_water_tote_K_per_W = 2.7784888392870046
+R_tote_room_K_per_W = 0.7920114996269556
+
+[controller]
+name = "firmware_pid"
+
+[controller.params]
+Kp = 0.026066250758718275
+Ki = 0.00034412144608337084
+Kd_rising = 28.670221613860154
+Kd_falling = 2.941600328110047
+deriv_window_s = 20.43674580705975
+integral_band_C = 3.2163385653912755
+
+[setpoint]
+kind = "points"
+t_h = [
+    0.0,
+    0.00131537681314986,
+    0.3068958455235509,
+    0.4552035890329189,
+    0.47323289022303167,
+]
+T_C = [
+    39.17735470681308,
+    38.159905334863275,
+    38.129601616348495,
+    35.15262381934047,
+    39.27876911566276,
+]
+
+[room]
+kind = "day_night"
+mean_C = 18.207015099228187
+swing_C = 0.7396187379140517
+
+[sensor]
+name = "ideal"
+sample_period_s = 1.2620268569938615
+
+[actuator]
+name = "slow_pwm"
+period_s = 28.76650908655562
+P_rated_W = 280.884962297252
+
+[solver]
+name = "rk4"
+max_step_s = 1.4761922882219427
+
+[initial]
+mode = "steady"
+T_probe = 37.8433908424943
+
+[sim]
+t_end_s = 1398.977200270765
+record_dt_s = 9.714433608768285
+decide_on = "reading"
+seed = 13
+engine = "auto"

@@ -5,14 +5,17 @@ from pathlib import Path
 from bathsim_engine._engine import (
     CompiledController,
     ControllerLibrary,
+    Model,
+    OpenLoopInput,
     RunInput,
     model_names,
     run_compiled,
+    run_open_loop,
     run_python,
 )
 
 #: Raised whenever ``bathsim`` needs a newer engine. ``bathsim.cpp_engine`` expects the same number.
-VERSION = 2
+VERSION = 3
 
 #: Folder to give a compiler as ``-I``, for ``#include <bathsim/controller.hpp>``.
 INCLUDE_DIR = Path(__file__).parent / "include"
@@ -22,8 +25,11 @@ __all__ = [
     "VERSION",
     "CompiledController",
     "ControllerLibrary",
+    "Model",
+    "OpenLoopInput",
     "RunInput",
     "model_names",
     "run_compiled",
+    "run_open_loop",
     "run_python",
 ]

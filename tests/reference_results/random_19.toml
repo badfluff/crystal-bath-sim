@@ -1,0 +1,60 @@
+[model]
+name = "theoretical_1node"
+
+[model.params]
+C_water_J_per_K = 5916.441256057445
+R_water_room_K_per_W = 1.511917588477013
+
+[controller]
+name = "constant_duty"
+
+[controller.params]
+duty = 0.1822506726724321
+
+[setpoint]
+kind = "points"
+t_h = [
+    0.0,
+    0.20484630120773417,
+    0.21826048785308044,
+    0.3066226129139537,
+    0.4640377557598287,
+]
+T_C = [
+    39.00135105938592,
+    40.2259332153599,
+    41.85714526791856,
+    36.637703466899886,
+    36.887824606123395,
+]
+
+[room]
+kind = "day_night"
+mean_C = 22.615431082771558
+swing_C = 4.596973534599552
+
+[sensor]
+name = "ds18b20"
+sample_period_s = 0.5993355228447957
+conversion_s = 0.4680604152728241
+resolution_C = 0.0
+noise_std_C = 0.05
+
+[actuator]
+name = "slow_pwm"
+period_s = 23.381451171264246
+P_rated_W = 238.78756131167546
+
+[solver]
+name = "rk4"
+max_step_s = 2.8716893593977595
+
+[initial]
+mode = "rest"
+
+[sim]
+t_end_s = 852.5663417646697
+record_dt_s = 13.046186667466927
+decide_on = "period"
+seed = 19
+engine = "auto"

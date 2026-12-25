@@ -1,0 +1,58 @@
+[model]
+name = "theoretical_1node"
+
+[model.params]
+C_water_J_per_K = 2285.6773270785343
+R_water_room_K_per_W = 1.8190308712774887
+
+[controller]
+name = "constant_duty"
+
+[controller.params]
+duty = 0.21086017299584553
+
+[setpoint]
+kind = "points"
+t_h = [
+    0.0,
+    0.20459956818458064,
+    0.21166322448628783,
+    0.27479684383652975,
+    0.4138512969102209,
+]
+T_C = [
+    57.43787371311187,
+    60.19005563468774,
+    57.27865238986718,
+    58.180470751001224,
+    56.26373359760031,
+]
+
+[room]
+kind = "day_night"
+mean_C = 19.031129864471293
+swing_C = 2.034552406761496
+
+[sensor]
+name = "ideal"
+sample_period_s = 0.5006988476787847
+
+[actuator]
+name = "slow_pwm"
+period_s = 8.09070621112293
+P_rated_W = 312.6276354205184
+
+[solver]
+name = "euler"
+max_step_s = 1.558534728408578
+
+[initial]
+mode = "steady"
+T_probe = 58.459483414117315
+
+[sim]
+t_end_s = 1771.105799701858
+record_dt_s = 19.2446467151766
+decide_on = "period"
+seed = 1
+engine = "auto"
