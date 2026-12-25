@@ -1,5 +1,5 @@
 // The one file a C++ controller includes. It is shared by the simulator and the ESP32 firmware,
-// so it is plain C++17: nothing from Arduino, Linux or Python.
+// so it is plain C++17: nothing from Arduino, Windows, Linux or Python.
 //
 //     #include <bathsim/controller.hpp>
 //     using namespace bathsim;
@@ -160,9 +160,13 @@ const ControllerApi* controller_api(const char* name, const char* doc) {
 #ifdef ARDUINO
 #define BATHSIM_CONTROLLER(Class, name, doc)
 #else
+#ifdef _WIN32
+#define BATHSIM_EXPORT __declspec(dllexport)
+#else
+#define BATHSIM_EXPORT __attribute__((visibility("default")))
+#endif
 #define BATHSIM_CONTROLLER(Class, name, doc)                                    \
-    extern "C" __attribute__((visibility("default"))) const bathsim::ControllerApi* \
-    bathsim_controller() {                                                      \
+    extern "C" BATHSIM_EXPORT const bathsim::ControllerApi* bathsim_controller() { \
         return bathsim::detail::controller_api<Class>(name, doc);               \
     }
 #endif

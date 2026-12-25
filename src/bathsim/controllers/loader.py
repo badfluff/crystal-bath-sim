@@ -47,6 +47,8 @@ def load_controller_file(path: str | Path) -> type[Controller]:
         stamp = (compiled.source_text(path), compiled.flags())
     except OSError as exc:
         raise ControllerFileError(f"can't read {path}: {exc.strerror or exc}") from None
+    except compiled.CompileError as exc:
+        raise ControllerFileError(str(exc)) from None
     if path not in _loaded or _loaded[path].stamp != stamp:
         _loaded[path] = _Loaded(text, stamp, _load(path))
     cls = _loaded[path].controller

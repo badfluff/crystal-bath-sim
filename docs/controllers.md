@@ -67,6 +67,8 @@ Run with checks turned on. The program then stops at the first bad array index a
 BATHSIM_CHECKED=1 uv run bathsim run configs/scenarios/my_pi.toml
 ```
 
+This works on Linux and WSL only, because Microsoft's compiler has no such checks.
+
 ```
 bad.cpp:7:62: runtime error: index 3 out of bounds for type 'double [3]'
 ```
@@ -90,4 +92,4 @@ out = api.replay_controller(pid, run)      # compare out.duty with run.duty
 
 The compiler turns the file into a small library, which is loaded while the simulator runs. The library describes its own parameters, so ranges, `bathsim settings` and sliders work without any Python code.
 
-Compiled libraries are kept in `~/.cache/bathsim/controllers/`, one for each version of each file. You can delete that folder at any time.
+Compiled libraries are kept in `~/.cache/bathsim/controllers/` (on Windows `%LOCALAPPDATA%\bathsim\controllers`), one for each version of each file. You can delete that folder at any time.

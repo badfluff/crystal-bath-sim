@@ -8,6 +8,6 @@ from bathsim import engine
 from bathsim.core.controller import controller_class
 from bathsim.core.registry import CONTROLLERS
 
-for _path in sorted(engine.CONTROLLER_DIR.glob("*.so")):
+for _path in sorted(engine.CONTROLLER_DIR.glob(f"*{engine.LIBRARY_SUFFIX}")):
     _cls = controller_class(engine.ControllerLibrary(str(_path)))
     CONTROLLERS.register(_cls.name, _cls, description=_cls.library.doc)
