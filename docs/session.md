@@ -56,7 +56,7 @@ s.undo()
 | `run_started` | None |
 | `progress` | Finished fraction, 0 to 1 |
 | `result` | The `SimResult` |
-| `run_failed` | A message, with the line number if your controller file failed |
+| `run_failed` | A message |
 | `cancelled` | None. Only after `cancel()`. A run dropped for a newer one is followed by the next `run_started` instead |
 | `pins` | None |
 

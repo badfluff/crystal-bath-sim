@@ -12,7 +12,7 @@ from bathsim.core.registry import MODELS
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "models" / "reference"
-SOURCES = ROOT / "cpp" / "src" / "models"
+SOURCES = ROOT / "engine" / "src" / "models"
 
 
 def notes(name: str) -> str:

@@ -1,6 +1,6 @@
 # PWM period and heater averaging
 
-*Stage 2 study, December 2026. Reproduce it with `uv run --extra plot python scripts/pwm_period_study.py` (about two minutes).*
+*Stage 2 study, December 2026. Reproduce it with `uv run --extra plot python scripts/pwm_period_study.py`.*
 
 The real heater is a relay: 30% duty means 180 W for the first 30% of each period, then nothing. By default the simulator uses the `averaged` heater instead, a steady 54 W. This study asks two questions:
 
@@ -70,7 +70,7 @@ The worst case is flat up to 30 s and doubles by 60 s. The left plot shows why t
 | `empirical_fopdt` | 0.004 | 0.012 |
 | `theoretical_4node` | 0.049 | 0.050 |
 
-It is visible but small, so it is no reason to leave 2 s. We haven't confirmed which kind of relay is on the bench.
+It is visible but small, so it is no reason to leave 2 s. (These numbers come from the original study. The script no longer makes this table.) We haven't confirmed which kind of relay is on the bench.
 
 ## 3. The gains matter more
 
@@ -88,4 +88,4 @@ Session 2 itself was stopped at the first overshoot, so the real bath has not co
 | Any period above 5 s | `slow_pwm` |
 | Final check of a controller before the real bath | `slow_pwm` |
 
-`slow_pwm` is only a little slower to simulate: about 1.4 s for 3 hours of bath time at a 2 s period, against 1.0 to 1.2 s.
+Both take about 0.01 s to simulate 3 hours of bath time.

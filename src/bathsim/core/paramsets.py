@@ -18,8 +18,7 @@ A controller's file is the same, with ``controller = "..."`` in place of ``model
 
 Missing parameters take the dataclass defaults; unknown ones are an error.
 
-Search locations, in order: the built-in sets shipped inside the package
-(``bathsim/models/paramsets/`` and ``bathsim/controllers/paramsets/``), then
+Search locations, in order: the built-in sets in ``bathsim/paramsets/``, then
 ``configs/models/`` and ``configs/controllers/`` under the current directory.
 """
 
@@ -39,8 +38,8 @@ from bathsim.core.registry import CONTROLLERS, MODELS
 
 _PACKAGE = Path(__file__).resolve().parent.parent
 #: Directories of parameter sets shipped with the package, for models and for controllers.
-BUILTIN_DIR = _PACKAGE / "models" / "paramsets"
-BUILTIN_CONTROLLER_DIR = _PACKAGE / "controllers" / "paramsets"
+BUILTIN_DIR = _PACKAGE / "paramsets" / "models"
+BUILTIN_CONTROLLER_DIR = _PACKAGE / "paramsets" / "controllers"
 
 Kind = Literal["model", "controller"]
 

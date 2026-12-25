@@ -30,7 +30,9 @@ def duty(cls, **params):
 
 @pytest.mark.parametrize(
     "source",
-    sorted([*(ROOT / "cpp" / "controllers").glob("*.cpp"), *(ROOT / "controllers").glob("*.cpp")]),
+    sorted(
+        [*(ROOT / "engine" / "controllers").glob("*.cpp"), *(ROOT / "controllers").glob("*.cpp")]
+    ),
     ids=lambda p: p.stem,
 )
 def test_compiles_the_way_the_board_would(source):

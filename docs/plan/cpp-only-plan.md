@@ -1,6 +1,8 @@
 # One engine: moving to C++ only
 
-*Draft, 25 Dec 2026. For Tommy to review before any code changes. Fits between Stage 3b and the tuning window (3c).*
+*Approved by Tommy on 25 Dec 2026 (PR 26), and built in PRs 27 to 30. Fits between Stage 3b and the tuning window (3c).*
+
+*The last commit with the Python engine is `f4fc573`. To look at it: `git checkout f4fc573`.*
 
 ## Goal
 
@@ -62,16 +64,16 @@ A new kind of feature, such as a second heater, still needs a change on both sid
 1. Before deleting the Python engine, save its results for the reference scenarios and some random ones as files. The tests compare the C++ engine with them, within a small tolerance.
 2. The physics tests stay and run on the C++ engine: exact solutions, energy balance, steady states, and the comparison with logged data.
 3. SciPy integrates the same equations independently, as now.
-4. The Python engine stays in Git history. The final version of this document will name the last commit that has it.
+4. The Python engine stays in Git history. The top of this page names the last commit that has it.
 
 When the physics is changed on purpose, the saved results have to be made again with the C++ engine. From then on they guard against accidental changes. The physics tests and SciPy are what show that a change is correct.
 
 ## Decisions
 
-- **S3e-D1: Delete the Python engine completely (recommended).** Keeping it frozen as a second choice brings back the problem of an interface asking for what it can't do.
-- **S3e-D2: Drop Python controllers too (recommended).** `my_pi.py` goes, `my_pi.cpp` stays. Every controller you tune can then go to the ESP32.
-- **S3e-D3: The engine describes its own parameters (recommended).** The alternative is keeping the two lists and testing that they match, which is less work now and more work for every new model.
-- **S3e-D4: Nothing runs on native Windows until Stage 3d (recommended to accept).** Today the Python engine does. Until 3d, everything runs in WSL, including the tuning window. A Qt window from WSL needs WSLg, which comes with current WSL on Windows 10 and 11. If the window works badly there, 3d moves ahead.
+- **S3e-D1: Delete the Python engine completely.** Keeping it frozen as a second choice brings back the problem of an interface asking for what it can't do.
+- **S3e-D2: Drop Python controllers too.** `my_pi.py` goes, `my_pi.cpp` stays. Every controller you tune can then go to the ESP32.
+- **S3e-D3: The engine describes its own parameters.** The alternative is keeping the two lists and testing that they match, which is less work now and more work for every new model.
+- **S3e-D4: Nothing runs on native Windows until Stage 3d.** Today the Python engine does. Until 3d, everything runs in WSL, including the tuning window. A Qt window from WSL needs WSLg, which comes with current WSL on Windows 10 and 11. If the window works badly there, 3d moves ahead.
 
 ## Steps, one PR each
 

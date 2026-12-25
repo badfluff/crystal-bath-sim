@@ -405,11 +405,15 @@ Compiling only the solver step gave 1.7x, because most of the remaining time is 
 
 > **Addendum to Stage 3b (25 Dec 2026).** The [Stage 3b plan](stage-3b-plan.md) is approved. Linux and WSL come first, and native Windows moves to the new Stage 3d. Decisions: nanobind (D-3b.1), `double` in the simulator and on the board (D-3b.3). D-3b.2, the Windows compiler, is now part of Stage 3d. Built in PRs 21 to 24.
 
+> **Second addendum to Stage 3b (25 Dec 2026).** Tommy's decision: only the C++ engine and C++ controllers from now on ([plan](cpp-only-plan.md), PRs 26 to 30). The Python engine matched the C++ one on every test and is deleted, so it no longer stays as the reference. Its saved results, exact solutions and SciPy check the engine instead. The engine lives in `engine/`, and new engine features go there only.
+
 ### Stage 3c: Tuning window
 *Added 24 Dec 2026.* A small PySide6 + pyqtgraph window: one plot of temperature and target, and sliders for the controller's constants, made from `describe()`. Each change reruns the scenario through `Session`. Stage 7 grows it into the full GUI.
 
 ### Stage 3d: Native Windows build of the engine
 *Added 25 Dec 2026.* Starts once the Linux version is stable. Choose the compiler (recommended: Visual Studio Build Tools), export and load controller libraries as DLLs, compile controller files on Windows, and add a Windows CI job that runs the same comparison tests. Until then, the C++ engine runs in WSL, and the Python engine runs everywhere.
+
+> **Addendum to Stage 3d (25 Dec 2026).** With the Python engine gone, nothing runs on native Windows until this stage. If the tuning window works badly from WSL, this stage moves ahead.
 
 ### Stage 4: Light calibration (measure the easy things, fit what's identifiable)
 Runs in parallel with Stage 3. `load_log`, `empirical_fopdt`/`empirical_sopdt` and the golden replays already exist from Stage 1. Per §3a, the aim is "plausible and anchored", not "every parameter pinned".
@@ -448,6 +452,8 @@ Order as in draft 1, now with the ramp-rate goal in focus:
 - **Deliverable:** `docs/control/` notes and a recommended controller plus constants for hardware, with a C++ translation checklist.
 
 > **Addendum to Stage 6 (24 Dec 2026).** Ideas can be sketched as Python controllers. Those worth tuning or sweeping are written in C++ (Stage 3b), which the firmware can then use directly.
+
+> **Second addendum to Stage 6 (25 Dec 2026).** All controllers are written in C++, from the first sketch on.
 
 ### Stage 7: GUI (PySide6 + pyqtgraph)
 Built only on `bathsim.api` + `Session`:
@@ -505,5 +511,5 @@ Built only on `bathsim.api` + `Session`:
 
 ## 10. Next steps
 1. Stages 0 to 3 are done ([stage-1-plan.md](stage-1-plan.md), PRs 1–6; [stage-2-plan.md](stage-2-plan.md), PRs 9–13; [stage-3-plan.md](stage-3-plan.md), PRs 15–19).
-2. The C++ engine (3b) is built, for Linux and WSL. Next: the tuning window (3c). Native Windows (3d) follows once the engine has proven stable.
+2. The C++ engine (3b) is built, for Linux and WSL, and has replaced the Python one. Next: the tuning window (3c). Native Windows (3d) follows once the engine has proven stable.
 3. In parallel on the hardware: Tests 0–2 from `docs/experiments/test-plan.md`, including weighing the beaker and measuring heater watts. Add a tote-air sensor if possible.
