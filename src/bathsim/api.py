@@ -55,7 +55,14 @@ from bathsim.core.registry import (
     SOLVERS,
     RegistryEntry,
 )
-from bathsim.core.scenario import Scenario, load_scenario, save_scenario, simulate, validate
+from bathsim.core.scenario import (
+    Scenario,
+    load_scenario,
+    save_scenario,
+    simulate,
+    target_of,
+    validate,
+)
 from bathsim.core.setpoint import Phase
 from bathsim.core.settings import Setting, describe_scenario
 from bathsim.core.signals import PiecewiseConstant
@@ -177,5 +184,6 @@ __all__ = [
     "score_phase",
     "simulate",
     "standard_input",
+    "target_of",
     "validate",
 ]

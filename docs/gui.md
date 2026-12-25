@@ -9,6 +9,19 @@ Without a file, it opens the last one you used. On Linux and WSL, Qt may also ne
 
 ![The window](figures/gui_window.png)
 
+## Settings
+
+Everything a [scenario](scenarios.md) can set is on the left, in sections that fold. Point at a value to read what it does.
+
+- **Drag a slider** and the plots follow. One drag is one undo step (Ctrl+Z).
+- **Click a value's name** to set its slider's lowest value, highest value and step. To start with, a slider goes up to ten times the present value, as long as that is allowed. The window remembers your ranges for each controller, model and so on.
+- **Type any allowed value** in the box. The slider's range grows if needed. A value that isn't allowed turns red, and nothing runs until it is fixed.
+- **A dot** marks what differs from the saved file.
+- **Changing the shape of the target,** or another block, keeps what it can of the old one.
+- **Run on every change** can be switched off for slow runs. F5 then runs.
+
+Saving writes the file anew, which removes its comments. The window asks first.
+
 ## Plots
 
 | Plot | Shows |
@@ -38,6 +51,8 @@ The code is in `src/bathsim/gui/` and uses only `bathsim.api`.
 |---|---|
 | `workbench.py` | Holds the open file and its [`Session`](session.md), and tells the panels about changes |
 | `window.py` | Panels, menus, layout |
+| `settings_panel.py`, `widgets.py`, `ranges.py` | The settings and their sliders, made from `Session.settings` |
+| `edits.py` | Changes that involve several values, such as another kind of target |
 | `plots.py`, `traces.py` | The plots, and the numbers they draw |
 | `theme.py` | Colors |
 

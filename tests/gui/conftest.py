@@ -7,7 +7,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets", reason="needs: uv sync --extra gui", exc_type=ImportError)
 
-from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from bathsim.gui.app import make_window  # noqa: E402
@@ -72,5 +72,12 @@ def window(app, prefs, warnings, scenario_file):
     yield w
     w.bench.saved = w.bench.session.scenario  # nothing to ask about when it closes
     w.close()
-    w.deleteLater()
+    delete(w)
+
+
+def delete(window):
+    """Destroy a window now. Old ones would slow down every later change of the theme."""
+    window.themes.disconnect_from_app()
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     QApplication.processEvents()
