@@ -44,7 +44,7 @@ def random_scenario(number):
     start = float(rng.uniform(30, 60))
     steady = rng.uniform() < 0.5
     times = [0.0, *np.sort(rng.uniform(0, 0.5, 4)).tolist()]
-    scn = Scenario.from_dict(
+    return Scenario.from_dict(
         {
             "model": {"name": model, "params": nearby(rng, MODELS.get(model).Params())},
             "controller": {
@@ -80,11 +80,6 @@ def random_scenario(number):
             },
         }
     )
-    # hold_power() can't find the steady state for some valid 4-node values (a large
-    # R_tote_room). That happens in Python before either engine runs, so start at rest instead.
-    if any(issue.path == "initial" for issue in api.validate(scn)):
-        scn = scn.with_value("initial", {"mode": "rest"})
-    return scn
 
 
 @pytest.mark.parametrize("number", range(100))

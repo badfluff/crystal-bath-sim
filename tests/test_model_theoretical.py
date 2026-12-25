@@ -292,3 +292,15 @@ def test_net_evaporation_zero_at_equilibrium():
     ]:
         d = model.derivatives(0, x, 0.0, Env(T_room=30.0, stirrer_on=False), p)
         np.testing.assert_allclose(d, 0.0, atol=1e-15)
+
+
+@pytest.mark.parametrize("R_tote_room", [0.05, 0.4, 0.52, 0.55, 1.0, 3.0])
+def test_steady_state_exists_for_every_allowed_tote_resistance(R_tote_room):
+    """The search for it must stay above -243 °C, where the evaporation formula breaks."""
+    m = Theoretical4Node()
+    for changes in ({}, {"radiation": "explicit"}, {"k_evap_W_per_kPa": 3.0}):
+        p = m.Params(R_tote_room_K_per_W=R_tote_room, **changes)
+        for T in (25.0, 50.0, 80.0):
+            init = InitialConditions.steady(T, 20.0)
+            x, u = m.initial_state(p, init), m.hold_power(T, 20.0, p)
+            np.testing.assert_allclose(m.derivatives(0.0, x, u, Env(20.0), p), 0, atol=1e-9)
