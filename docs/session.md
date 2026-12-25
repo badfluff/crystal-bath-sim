@@ -45,7 +45,7 @@ s.undo()
 | `is_current` | Whether `result` matches the current scenario and controller file |
 | `pin(name)`, `unpin(name)`, `pinned` | Keep results to compare with |
 
-**If you call `run_async()` during a run,** the newest scenario waits its turn, replacing any that was already waiting. A run younger than 0.25 s may still finish. An older one is dropped. Fast runs therefore keep updating the plot while you drag a slider, and slow outdated ones don't hold you up.
+**If you call `run_async()` during a run,** the newest scenario waits its turn, replacing any that was already waiting. A run younger than 0.25 s may still finish (`Session(scn, grace_s=...)` changes that). An older one is dropped. Fast runs therefore keep updating the plot while you drag a slider, and slow outdated ones don't hold you up.
 
 ## Notifications
 

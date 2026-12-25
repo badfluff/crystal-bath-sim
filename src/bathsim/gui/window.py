@@ -20,11 +20,12 @@ from PySide6.QtWidgets import (
 )
 
 from bathsim.gui.plots import KINDS, Curve, TimeAxis, TimePlot
+from bathsim.gui.settings_panel import SettingsPanel
 from bathsim.gui.theme import MODES, ThemeSwitch
 from bathsim.gui.workbench import Workbench
 
 #: Raise this when panels are added or renamed, so that older saved layouts are ignored.
-LAYOUT_VERSION = 1
+LAYOUT_VERSION = 2
 
 Area = Qt.DockWidgetArea
 
@@ -72,6 +73,8 @@ class MainWindow(QMainWindow):
         self.setDockNestingEnabled(True)
         self.setCorner(Qt.Corner.BottomLeftCorner, Area.LeftDockWidgetArea)
 
+        self.settings = SettingsPanel(bench)
+        self._add_panel("settings", "Settings", self.settings, Area.LeftDockWidgetArea)
         self.axis = TimeAxis()
         self.plots = {k.key: TimePlot(k, self.axis, themes.theme) for k in KINDS}
         for kind in KINDS:
@@ -83,12 +86,12 @@ class MainWindow(QMainWindow):
         self._arrange()
         self._default_layout = self.saveState(LAYOUT_VERSION)
 
-        bench.file_changed.connect(self._show_title)
-        bench.scenario_changed.connect(self._show_title)
+        bench.file_changed.connect(self._show_file)
+        bench.scenario_changed.connect(self._show_file)
         bench.run_changed.connect(self._show_curves)
         bench.status_changed.connect(self._show_status)
         themes.changed.connect(self._show_theme)
-        self._show_title()
+        self._show_file()
         self._restore()
 
     # ---- panels --------------------------------------------------------------------------
@@ -118,6 +121,7 @@ class MainWindow(QMainWindow):
         for above, below in zip(stack, stack[1:], strict=False):
             self.splitDockWidget(above, below, Qt.Orientation.Vertical)
         self.resizeDocks(stack, [32, 24, 24, 20], Qt.Orientation.Vertical)
+        self.resizeDocks([self.docks["settings"], stack[0]], [380, 980], Qt.Orientation.Horizontal)
 
     def reset_layout(self) -> None:
         self.restoreState(self._default_layout, LAYOUT_VERSION)
@@ -135,14 +139,32 @@ class MainWindow(QMainWindow):
 
     def _make_actions(self) -> None:
         self.open_action = self._action("&Open…", self.ask_open, QKeySequence.StandardKey.Open)
+        self.new_action = self._action("&New", self.new_file, QKeySequence.StandardKey.New)
+        self.save_action = self._action("&Save", self.save, QKeySequence.StandardKey.Save)
+        save_as = self._action("Save &as…", self.ask_save, QKeySequence.StandardKey.SaveAs)
+        self.undo_action = self._action(
+            "&Undo", self.bench.session.undo, QKeySequence.StandardKey.Undo
+        )
+        self.redo_action = self._action(
+            "&Redo", self.bench.session.redo, QKeySequence.StandardKey.Redo
+        )
+        self.auto_action = QAction("Run on every &change", self, checkable=True)
+        self.auto_action.setIconText("Run on every change")
+        self.auto_action.setChecked(self.bench.auto)
+        self.auto_action.toggled.connect(self.bench.set_auto)
         self.run_action = self._action("&Run", self.bench.start, "F5")
         self.zoom_action = self._action("Show &whole run", self.axis.show_all, "Home")
         quit_action = self._action("&Quit", self.close, QKeySequence.StandardKey.Quit)
 
         file_menu = self.menuBar().addMenu("&File")
-        file_menu.addActions([self.open_action])
+        file_menu.addActions([self.new_action, self.open_action, self.save_action, save_as])
         file_menu.addSeparator()
         file_menu.addAction(quit_action)
+
+        edit_menu = self.menuBar().addMenu("&Edit")
+        edit_menu.addActions([self.undo_action, self.redo_action])
+        edit_menu.addSeparator()
+        edit_menu.addActions([self.run_action, self.auto_action])
 
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addAction(self.zoom_action)
@@ -166,7 +188,11 @@ class MainWindow(QMainWindow):
         bar.toggleViewAction().setEnabled(False)  # or it could be hidden and never found again
         self.toolbar = bar
         self.addToolBar(bar)
-        bar.addActions([self.open_action, self.run_action, self.zoom_action])
+        bar.addActions([self.open_action, self.save_action])
+        bar.addSeparator()
+        bar.addActions([self.undo_action, self.redo_action])
+        bar.addSeparator()
+        bar.addActions([self.run_action, self.auto_action, self.zoom_action])
         gap = QWidget()
         gap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         bar.addWidget(gap)
@@ -189,8 +215,61 @@ class MainWindow(QMainWindow):
         name, _ = QFileDialog.getOpenFileName(
             self, "Open a scenario", folder, "Scenarios (*.toml);;All files (*)"
         )
-        if name:
+        if name and self.may_leave():
             self.open_file(Path(name))
+
+    def new_file(self) -> None:
+        if self.may_leave():
+            self.bench.new()
+
+    def save(self) -> bool:
+        """Save to the open file. Returns False if that didn't happen."""
+        path = self.bench.path
+        if path is None:
+            return self.ask_save()
+        if self.bench.saving_loses_comments(path):
+            Button = QMessageBox.StandardButton
+            answer = QMessageBox.question(
+                self,
+                "This file has comments",
+                f"Saving over {path.name} removes the comments in it. Save anyway?\n\n"
+                "Choose No to save under another name.",
+                Button.Yes | Button.No | Button.Cancel,
+                Button.No,
+            )
+            if answer != Button.Yes:
+                return answer == Button.No and self.ask_save()
+        return self.save_file(path)
+
+    def ask_save(self) -> bool:
+        start = self.bench.path or Path.cwd() / "scenario.toml"
+        name, _ = QFileDialog.getSaveFileName(
+            self, "Save the scenario", str(start), "Scenarios (*.toml)"
+        )
+        return bool(name) and self.save_file(Path(name))
+
+    def save_file(self, path: Path) -> bool:
+        path = path if path.suffix else path.with_suffix(".toml")
+        try:
+            self.bench.save(path)
+        except (OSError, ValueError, TypeError) as exc:
+            QMessageBox.warning(self, "Can't save", str(exc))
+            return False
+        return True
+
+    def may_leave(self) -> bool:
+        """Offer to save changes. Returns False if the user would rather stay."""
+        if not self.bench.edited:
+            return True
+        Button = QMessageBox.StandardButton
+        answer = QMessageBox.question(
+            self,
+            "Save your changes?",
+            f"{self.bench.name} has changes that aren't saved.",
+            Button.Save | Button.Discard | Button.Cancel,
+            Button.Save,
+        )
+        return answer == Button.Discard or (answer == Button.Save and self.save())
 
     def open_file(self, path: Path) -> bool:
         """Open a scenario, or explain why not."""
@@ -202,6 +281,9 @@ class MainWindow(QMainWindow):
         return True
 
     def closeEvent(self, event) -> None:
+        if not self.may_leave():
+            event.ignore()
+            return
         self.bench.prefs.setValue("geometry", self.saveGeometry())
         self.bench.prefs.setValue("layout", self.saveState(LAYOUT_VERSION))
         self.bench.close()
@@ -209,7 +291,9 @@ class MainWindow(QMainWindow):
 
     # ---- showing -------------------------------------------------------------------------
 
-    def _show_title(self) -> None:
+    def _show_file(self) -> None:
+        self.undo_action.setEnabled(self.bench.session.can_undo)
+        self.redo_action.setEnabled(self.bench.session.can_redo)
         edited = " (edited)" if self.bench.edited else ""
         self.setWindowTitle(f"{self.bench.name}{edited} – Crystal bath simulator")
 

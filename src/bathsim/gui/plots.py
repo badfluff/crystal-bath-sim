@@ -170,6 +170,10 @@ class TimePlot(QWidget):
         self.view = pg.PlotWidget(viewBox=_TimeView(axis), axisItems={"bottom": HoursAxis()})
         item = self.view.getPlotItem()
         item.hideButtons()
+        # Lowest and highest value per pixel: looks the same as every point, and draws much faster.
+        # (Set on the plot, because it overrides what its curves ask for.)
+        item.setDownsampling(auto=True, mode="peak")
+        item.setClipToView(True)
         item.getAxis("left").setWidth(56)  # the same everywhere, so stacked plots line up
         item.getAxis("left").enableAutoSIPrefix(False)
         item.layout.setContentsMargins(0, 4, 14, 2)
@@ -207,9 +211,7 @@ class TimePlot(QWidget):
         # The first curve is the current run. It is drawn last, on top.
         for z, (key, curve) in enumerate(reversed(curves.items())):
             if key not in self._items:
-                item = pg.PlotDataItem(connect="finite")
-                item.setDownsampling(auto=True, method="peak")
-                item.setClipToView(True)
+                item = pg.PlotDataItem(connect="finite", autoDownsampleFactor=1)
                 self._items[key] = item
                 self.view.addItem(item, ignoreBounds=True)
             line = curve.trace.lines[self.kind.key]

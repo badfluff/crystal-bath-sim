@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 
 from bathsim import api
+from bathsim.gui.ranges import RangeStore
 from bathsim.gui.traces import Trace, trace_of
 
 #: What a new window shows if there is no file to open: heat up, settle, cool.
@@ -25,6 +26,11 @@ STARTER = {
     },
     "sim": {"record_dt_s": 10},
 }
+
+
+#: While a slider moves, runs up to this long (seconds) still reach the plots. Dropping them
+#: earlier would freeze the plots until the slider stops.
+GRACE_S = 1.0
 
 
 @dataclass(frozen=True)
@@ -52,19 +58,23 @@ class Workbench(QObject):
     #: ``status`` has a new text.
     status_changed = Signal()
     _event = Signal(object)
-    _ready = Signal(object)
+    _ready = Signal(object, int)
 
     def __init__(self, prefs: QSettings) -> None:
         super().__init__()
         self.prefs = prefs
+        self.ranges = RangeStore(prefs)
+        self._auto = prefs.value("run_on_change", True, type=bool)
         self.path: Path | None = None
         self.run: Run | None = None
         self.status = ""
         self.status_is_bad = False
         starter = api.Scenario.from_dict(STARTER)
         self.saved = starter
-        self.session = api.Session(starter)
-        self._soon = QTimer(self, singleShot=True, interval=0)
+        self._opened = 0  # counts files, to tell apart what belongs to which
+        self.session = api.Session(starter, grace_s=GRACE_S)
+        # Checking and showing a change takes a few milliseconds, so a fast drag is thinned out.
+        self._soon = QTimer(self, singleShot=True, interval=25)
         self._soon.timeout.connect(self._scenario_settled)
         self._event.connect(self._handle)
         self._ready.connect(self._show)
@@ -84,24 +94,62 @@ class Workbench(QObject):
     def open(self, path: Path) -> None:
         """Open a scenario file. Raises ``OSError`` or ``ValidationError`` if it can't be read."""
         scenario = api.load_scenario(path)
-        self.path = path.resolve()
-        self.saved = scenario
+        self._start_with(scenario, path.resolve())
         self.prefs.setValue("last_file", str(self.path))
+
+    def new(self) -> None:
+        """Start over with a simple scenario that has no file yet."""
+        self._start_with(api.Scenario.from_dict(STARTER), None)
+
+    def _start_with(self, scenario: api.Scenario, path: Path | None) -> None:
+        self.path = path
+        self.saved = scenario
         self.run = None
+        self.ranges.forget_automatic()
         self.session.open(scenario)
+        self._opened += 1
         self.run_changed.emit()
         self.file_changed.emit()
 
+    def save(self, path: Path) -> None:
+        """Write the scenario to a file, which is then the open one."""
+        self.session.save(path)
+        scenario = api.load_scenario(path)
+        if scenario.base_dir != self.session.scenario.base_dir:
+            self.session.set_scenario(scenario)  # file names are now relative to another folder
+        self.path = path.resolve()
+        self.saved = scenario
+        self.prefs.setValue("last_file", str(self.path))
+        self.file_changed.emit()
+
+    def saving_loses_comments(self, path: Path) -> bool:
+        """Whether a file holds comments, which are not kept when it is written again."""
+        try:
+            lines = path.read_text("utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            return False
+        return any(line.lstrip().startswith("#") or " #" in line for line in lines)
+
     # ---- running -------------------------------------------------------------------------
+
+    @property
+    def auto(self) -> bool:
+        """Whether every change starts a run."""
+        return self._auto
+
+    def set_auto(self, on: bool) -> None:
+        self._auto = on
+        self.prefs.setValue("run_on_change", on)
+        if on and not self.session.is_current:
+            self.start()
 
     def start(self) -> None:
         """Run the current scenario in the background."""
-        problems = [i for i in self.session.issues if i.severity == "error"]
-        if problems:
-            self.session.cancel()  # its result would no longer fit what the window shows
-            self._say(str(problems[0].message).splitlines()[0], bad=True)
-            return
-        self.session.run_async()
+        try:
+            self.session.run_async()
+        except api.ValidationError as exc:
+            self.session.cancel()  # a run in progress no longer fits what the window shows
+            self._say(exc.issues[0].message.splitlines()[0], bad=True)
 
     def close(self) -> None:
         self.session.cancel()
@@ -113,13 +161,14 @@ class Workbench(QObject):
         """Called by the session, on the background thread during a run."""
         if event.kind == "result":
             # Scoring takes about as long as the run itself, so it is done here as well.
-            self._ready.emit(run_of(event.value))
+            self._ready.emit(run_of(event.value), self._opened)
         else:
             self._event.emit(event)
 
     def _handle(self, event: api.Event) -> None:
         if event.kind == "scenario":
-            self._soon.start()
+            if not self._soon.isActive():
+                self._soon.start()
         elif event.kind == "progress":
             if event.value < 1:
                 self._say(f"Running, {100 * event.value:.0f} %")
@@ -130,16 +179,25 @@ class Workbench(QObject):
 
     def _scenario_settled(self) -> None:
         self.scenario_changed.emit()
-        self.start()
+        if self._auto or self.run is None:
+            self.start()
+        elif not self.session.is_current:
+            self._say("Changed since this run. Press F5 to run")
+        else:
+            self._say(_time_of(self.run))
 
-    def _show(self, run: Run) -> None:
-        if run.result is not self.session.result:
-            return  # another file was opened, or a newer run is already here
+    def _show(self, run: Run, opened: int) -> None:
+        if opened != self._opened:
+            return  # another file was opened in the meantime
         self.run = run
-        self._say(f"Ran in {run.result.meta['wall_time_s']:.2f} s")
+        self._say(_time_of(run))
         self.run_changed.emit()
 
     def _say(self, text: str, bad: bool = False) -> None:
         if (text, bad) != (self.status, self.status_is_bad):
             self.status, self.status_is_bad = text, bad
             self.status_changed.emit()
+
+
+def _time_of(run: Run) -> str:
+    return f"Ran in {run.result.meta['wall_time_s']:.2f} s"

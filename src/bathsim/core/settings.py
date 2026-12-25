@@ -128,7 +128,10 @@ def _controller(scn: Scenario) -> Iterable[Setting]:
     path = scn.controller_path()
     classes: Mapping[str, Any] = {}
     if path is None:
-        names = CONTROLLERS.names()
+        # One from a file needs controller.file, even if it was loaded before.
+        names = [e.name for e in CONTROLLERS.list() if e.meta.get("builtin")]
+        if spec.name in CONTROLLERS and spec.name not in names:
+            names.append(spec.name)
         classes = {n: CONTROLLERS.get(n) for n in names}
     else:
         try:

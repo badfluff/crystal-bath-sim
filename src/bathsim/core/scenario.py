@@ -351,6 +351,18 @@ def validate(scenario: Scenario) -> list[Issue]:
     return _resolve(scenario)[1]
 
 
+def target_of(scenario: Scenario) -> Any:
+    """The scenario's target as a :class:`~bathsim.core.setpoint.Setpoint`.
+
+    None if it has mistakes, which :func:`validate` lists.
+    """
+    _load_builtins()
+    if scenario.setpoint.name not in SETPOINTS:
+        return None
+    cls = SETPOINTS.get(scenario.setpoint.name)
+    return cls.from_spec(scenario.setpoint.params, scenario.base_dir)[0]
+
+
 def simulate(
     scenario: Scenario,
     *,
@@ -591,5 +603,6 @@ __all__ = [
     "load_scenario",
     "save_scenario",
     "simulate",
+    "target_of",
     "validate",
 ]

@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from bathsim import api
@@ -36,8 +37,7 @@ def test_a_scenario_with_a_bad_value_opens_and_says_so(window, tmp_path):
     bad = tmp_path / "bad.toml"
     bad.write_text(window.bench.path.read_text("utf-8").replace("0.00002", "5"), "utf-8")
     assert window.open_file(bad)
-    for _ in range(5):
-        QApplication.processEvents()
+    QTest.qWait(40)
     assert window.bench.run is None and window.bench.status_is_bad
     assert window.plots["error"]._items == {}
 
