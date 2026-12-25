@@ -58,7 +58,7 @@ def test_swing_shows_in_the_short_window_and_hides_in_the_long_one():
     peak = A * 2 * math.pi / period * H * 3 * (math.sin(x) - x * math.cos(x)) / x**3
     assert m["rate_error_worst_C_per_h"] == pytest.approx(peak, rel=0.01)
     assert m["rate_error_long_rms_C_per_h"] < 0.15 * m["rate_error_rms_C_per_h"]
-    assert m["reversals"] == 20
+    assert m["reversals"] == 21  # 20 swings; it climbs first thing and out of every dip
 
 
 def test_trouble_at_the_start_is_scored_separately():
