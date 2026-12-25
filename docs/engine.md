@@ -46,7 +46,7 @@ A, B, C, D = m.linearize(x, 20)
 
 **To add a model:**
 
-1. Copy the file in `engine/src/models/` that is closest to it. Change the equations, the parameters and the description.
+1. Copy the file in `engine/src/models/` that is closest to it. Change the equations, the parameters and the description. Leave out `default_param_set` until there is a fitted set; the defaults in the file are used then.
 2. Add it to the list in `engine/src/models.cpp`.
 3. Run `uv sync`. It is now in `api.list_models()`, in scenarios and in `bathsim settings`.
 4. Add it to a [reference scenario](../configs/reference/README.md), which `tests/test_reference.py` insists on, and make its saved results.
