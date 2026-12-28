@@ -296,3 +296,13 @@ def test_saving_keeps_the_controller_findable(s, tmp_path):
     assert saved.controller_path().samefile(tmp_path / "mine.cpp") and api.validate(saved) == []
     if tmp_path.drive == ROOT.drive:  # there is no relative path to another drive on Windows
         assert saved.controller.file == "../mine.cpp"
+
+
+def test_open_starts_over_but_keeps_pins(s):
+    s.run()
+    s.pin("before")
+    s.set_value("setpoint.T_C", 40)
+    other = s.scenario.with_value("setpoint.T_C", 35)
+    s.open(other)
+    assert s.scenario is other and s.result is None
+    assert not s.can_undo and not s.can_redo and list(s.pinned) == ["before"]

@@ -40,6 +40,12 @@ def build_parser() -> argparse.ArgumentParser:
         "effect, its range, and what it does. Values marked * are set in the file.",
     )
     show.add_argument("scenario", type=Path, metavar="scenario.toml")
+    gui = sub.add_parser(
+        "gui",
+        help="open the window",
+        description="Open the window, with a scenario file or with the last one used.",
+    )
+    gui.add_argument("scenario", type=Path, metavar="scenario.toml", nargs="?")
     return parser
 
 
@@ -131,6 +137,21 @@ def _settings(args: argparse.Namespace) -> int:
     return 0
 
 
+def _gui(args: argparse.Namespace) -> int:
+    try:
+        import pyqtgraph  # noqa: F401
+        import PySide6.QtWidgets  # noqa: F401
+    except ImportError as exc:
+        print(f"The window can't start: {exc}", file=sys.stderr)
+        print("Install what it needs with: uv sync --extra gui", file=sys.stderr)
+        if sys.platform == "linux":
+            print("On Linux and WSL also: sudo apt install libegl1 libxkbcommon0", file=sys.stderr)
+        return 1
+    from bathsim import gui
+
+    return gui.main(args.scenario)
+
+
 def _print_metrics(results: dict) -> None:
     from bathsim import api
 
@@ -154,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     from bathsim.core.issues import ValidationError
 
     try:
-        return _settings(args) if args.command == "settings" else _run(args)
+        return {"run": _run, "settings": _settings, "gui": _gui}[args.command](args)
     except ValidationError as exc:
         print("The scenario has problems:", file=sys.stderr)
         for issue in exc.issues:
