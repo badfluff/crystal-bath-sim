@@ -19,6 +19,8 @@ Everything a [scenario](scenarios.md) can set is on the left, in sections that f
 - **A dot** marks what differs from the saved file.
 - **Changing the shape of the target,** or another block, keeps what it can of the old one.
 - **A recipe** is a table with one row per segment. Gray numbers are worked out, such as how long a ramp takes. The ⋯ menu inserts, moves and removes segments. The first one must be a step.
+- **Pin run** (Ctrl+P) keeps the run on the plots and in the table, so you can compare it with the next ones. Each pinned run keeps its color. The table says which settings differ from the current run, and prints the best score in bold. **Restore** goes back to a pinned run's settings.
+- **All scores** has every score. Click a segment above the plots to see only that one.
 - **Run on every change** can be switched off for slow runs. F5 then runs.
 
 Saving writes the file anew, which removes its comments. The window asks first.
@@ -55,6 +57,7 @@ The code is in `src/bathsim/gui/` and uses only `bathsim.api`.
 | `window.py` | Panels, menus, layout |
 | `settings_panel.py`, `widgets.py`, `ranges.py` | The settings and their sliders, made from `Session.settings` |
 | `recipe_table.py`, `segments.py` | The recipe table, and the list operations behind it |
+| `runs_panel.py`, `scores_panel.py`, `compare.py` | The tables below the plots, and what they compare |
 | `edits.py` | Changes that involve several values, such as another kind of target |
 | `plots.py`, `segment_bar.py`, `traces.py` | The plots, the bar above them, and the numbers they draw |
 | `theme.py` | Colors |

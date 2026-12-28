@@ -156,6 +156,11 @@ def style_sheet(t: Theme) -> str:
         QToolButton[plain="true"]:hover {{ color: {t.text}; background: {t.line}; }}
         QPushButton[name="true"] {{ border: none; text-align: left; padding: 2px 0;
             background: transparent; }}
+        QHeaderView, QTableCornerButton::section {{ background: {t.base}; border: none; }}
+        QHeaderView::section {{ background: {t.base}; color: {t.dim}; border: none;
+            border-bottom: 1px solid {t.line}; padding: 3px 8px; }}
+        QTableWidget {{ background: {t.base}; }}
+        QTableWidget::item {{ padding: 0 8px; }}
         QPushButton[link="true"] {{ border: none; color: {t.accent}; padding: 3px 0;
             background: transparent; }}
         QLineEdit[computed="true"] {{ border-color: transparent; color: {t.dim}; }}

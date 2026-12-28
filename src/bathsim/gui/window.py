@@ -14,19 +14,25 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QSizePolicy,
+    QTabWidget,
     QToolBar,
     QToolButton,
     QWidget,
 )
 
 from bathsim.gui.plots import KINDS, Curve, TimeAxis, TimePlot
+from bathsim.gui.runs_panel import RunsPanel
+from bathsim.gui.scores_panel import ScoresPanel
 from bathsim.gui.segment_bar import SegmentBar
 from bathsim.gui.settings_panel import SettingsPanel
 from bathsim.gui.theme import MODES, ThemeSwitch
 from bathsim.gui.workbench import Workbench
 
 #: Raise this when panels are added or renamed, so that older saved layouts are ignored.
-LAYOUT_VERSION = 2
+LAYOUT_VERSION = 3
+
+#: The panels below the plots, as tabs.
+BELOW = ("runs", "scores")
 
 Area = Qt.DockWidgetArea
 
@@ -72,6 +78,7 @@ class MainWindow(QMainWindow):
         self.themes = themes
         self.docks: dict[str, QDockWidget] = {}
         self.setDockNestingEnabled(True)
+        self.setTabPosition(Area.AllDockWidgetAreas, QTabWidget.TabPosition.North)
         self.setCorner(Qt.Corner.BottomLeftCorner, Area.LeftDockWidgetArea)
 
         self.settings = SettingsPanel(bench)
@@ -86,13 +93,20 @@ class MainWindow(QMainWindow):
             self._add_panel(
                 kind.key, kind.title, plot, Area.RightDockWidgetArea, kind.unit, plot.header
             )
+        self.runs = RunsPanel(bench, themes)
+        self._add_panel("runs", "Runs", self.runs, Area.BottomDockWidgetArea)
+        self.scores = ScoresPanel(bench, themes)
+        self._add_panel("scores", "All scores", self.scores, Area.BottomDockWidgetArea)
+        self.segments.chosen.connect(self.scores.set_segment)
         self._make_actions()
+        self.resize(1360, 900)
         self._arrange()
         self._default_layout = self.saveState(LAYOUT_VERSION)
 
         bench.file_changed.connect(self._show_file)
         bench.scenario_changed.connect(self._show_file)
         bench.run_changed.connect(self._show_curves)
+        bench.pins_changed.connect(self._show_curves)
         bench.status_changed.connect(self._show_status)
         themes.changed.connect(self._show_theme)
         self._show_file()
@@ -124,14 +138,17 @@ class MainWindow(QMainWindow):
         stack = [self.docks[k.key] for k in KINDS]
         for above, below in zip(stack, stack[1:], strict=False):
             self.splitDockWidget(above, below, Qt.Orientation.Vertical)
-        self.resizeDocks(stack, [32, 24, 24, 20], Qt.Orientation.Vertical)
+        below = [self.docks[k] for k in BELOW]
+        for dock in below[1:]:
+            self.tabifyDockWidget(below[0], dock)
+        below[0].raise_()
+        self.resizeDocks([*stack, below[0]], [210, 150, 150, 130, 190], Qt.Orientation.Vertical)
         self.resizeDocks([self.docks["settings"], stack[0]], [380, 980], Qt.Orientation.Horizontal)
 
     def reset_layout(self) -> None:
         self.restoreState(self._default_layout, LAYOUT_VERSION)
 
     def _restore(self) -> None:
-        self.resize(1360, 900)
         prefs = self.bench.prefs
         geometry, layout = prefs.value("geometry"), prefs.value("layout")
         if isinstance(geometry, QByteArray):
@@ -156,6 +173,7 @@ class MainWindow(QMainWindow):
         self.auto_action.setIconText("Run on every change")
         self.auto_action.setChecked(self.bench.auto)
         self.auto_action.toggled.connect(self.bench.set_auto)
+        self.pin_action = self._action("&Pin run", self.pin, "Ctrl+P")
         self.run_action = self._action("&Run", self.bench.start, "F5")
         self.zoom_action = self._action("Show &whole run", self.axis.show_all, "Home")
         quit_action = self._action("&Quit", self.close, QKeySequence.StandardKey.Quit)
@@ -168,7 +186,7 @@ class MainWindow(QMainWindow):
         edit_menu = self.menuBar().addMenu("&Edit")
         edit_menu.addActions([self.undo_action, self.redo_action])
         edit_menu.addSeparator()
-        edit_menu.addActions([self.run_action, self.auto_action])
+        edit_menu.addActions([self.run_action, self.auto_action, self.pin_action])
 
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addAction(self.zoom_action)
@@ -196,7 +214,7 @@ class MainWindow(QMainWindow):
         bar.addSeparator()
         bar.addActions([self.undo_action, self.redo_action])
         bar.addSeparator()
-        bar.addActions([self.run_action, self.auto_action, self.zoom_action])
+        bar.addActions([self.run_action, self.auto_action, self.pin_action, self.zoom_action])
         gap = QWidget()
         gap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         bar.addWidget(gap)
@@ -211,6 +229,12 @@ class MainWindow(QMainWindow):
         if shortcut is not None:
             action.setShortcut(shortcut)
         return action
+
+    def pin(self) -> None:
+        try:
+            self.bench.pin()
+        except ValueError as exc:
+            QMessageBox.warning(self, "Can't pin", str(exc))
 
     # ---- files ---------------------------------------------------------------------------
 
@@ -308,8 +332,14 @@ class MainWindow(QMainWindow):
 
     def curves(self) -> dict[str, Curve]:
         """What the plots should show, with the current run first."""
-        run = self.bench.run
-        return {} if run is None else {"current": Curve("Current", 0, run.trace)}
+        bench = self.bench
+        out = {}
+        if bench.run is not None and bench.current_visible:
+            out["current"] = Curve("Current", 0, bench.run.trace)
+        for name, pin in bench.pins.items():
+            if pin.visible:
+                out[f"pin {name}"] = Curve(name, pin.color, pin.run.trace)
+        return out
 
     def _show_curves(self) -> None:
         curves = self.curves()
