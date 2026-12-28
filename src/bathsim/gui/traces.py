@@ -10,8 +10,12 @@ from bathsim import api
 
 #: The heat-up ends when the bath stays this close to its target.
 NEAR_C = 0.25
-#: Window for the cooling rate. The main score uses the same one.
-RATE_WINDOW_MIN = 10.0
+#: Windows for the cooling rate, in minutes: the ones of the main score. A log needs the longer
+#: one, because the sensor's rounding disturbs short ones.
+RATE_WINDOW_MIN = api.MetricOptions().rate_window_min
+LOG_RATE_WINDOW_MIN = api.MetricOptions().sensor_rate_window_min
+#: Averaging window of the heater duty, in minutes. A short run gets a shorter one.
+DUTY_WINDOW_MIN = 10.0
 
 
 @dataclass(frozen=True)
@@ -33,8 +37,9 @@ class Trace:
     #: The target, for the plots that have one: "temperature" and "rate".
     targets: dict[str, Line]
     phases: tuple[api.Phase, ...]
-    #: Averaging window of the duty curve, in minutes.
+    #: Windows of the duty and cooling-rate curves, in minutes.
     duty_window_min: float
+    rate_window_min: float
 
 
 def trace_of(result: api.SimResult) -> Trace:
@@ -42,9 +47,9 @@ def trace_of(result: api.SimResult) -> Trace:
     t = result.t
     error = result["T_probe"] - result["setpoint"]
     near = close_to_target(t, error, result.phases)
-    mid, rate = api.cooling_rate(t, result["T_probe"], RATE_WINDOW_MIN)
+    when, rate = api.cooling_rate(t, result["T_probe"], RATE_WINDOW_MIN, to_the_ends=True)
     # A short run gets a shorter window, or the duty's quick changes would be averaged away.
-    window = min(RATE_WINDOW_MIN, t[-1] / 60 / 100)
+    window = min(DUTY_WINDOW_MIN, t[-1] / 60 / 100)
     duty = 100 * averaged(t, result["duty"], 60 * window)
     h = t / 3600
     return Trace(
@@ -52,7 +57,7 @@ def trace_of(result: api.SimResult) -> Trace:
         lines={
             "temperature": Line(h, result["T_probe"], near),
             "error": Line(h, error, near),
-            "rate": Line(mid / 3600, rate, at_times(t, near, mid)),
+            "rate": Line(when / 3600, rate, at_times(t, near, when)),
             "duty": Line(h, duty, near),
         },
         targets={
@@ -61,6 +66,7 @@ def trace_of(result: api.SimResult) -> Trace:
         },
         phases=result.phases,
         duty_window_min=window,
+        rate_window_min=RATE_WINDOW_MIN,
     )
 
 
@@ -88,14 +94,15 @@ def _measured(
     if target is not None and np.isfinite(target).any():
         lines["error"] = _always(h, T - target)
         targets["temperature"] = _always(h, target)
-    window = min(RATE_WINDOW_MIN, t[-1] / 60 / 100)
+    window = min(DUTY_WINDOW_MIN, t[-1] / 60 / 100)
     if duty is not None:
         lines["duty"] = _always(h, 100 * averaged(t, duty, 60 * window))
-    # Evenly spaced, because the slope is a fit over a fixed time.
+    # Evenly spaced, because the slope is a fit over a fixed time. A model that replays the log
+    # gets the log's window, so that the two can be compared.
     even = np.arange(0.0, t[-1], 1.0)
-    mid, rate = api.cooling_rate(even, np.interp(even, t, T), RATE_WINDOW_MIN)
+    mid, rate = api.cooling_rate(even, np.interp(even, t, T), LOG_RATE_WINDOW_MIN)
     lines["rate"] = _always(mid / 3600, rate)
-    return Trace(float(h[-1]), lines, targets, (), window)
+    return Trace(float(h[-1]), lines, targets, (), window, LOG_RATE_WINDOW_MIN)
 
 
 def close_to_target(t: np.ndarray, error: np.ndarray, phases: tuple[api.Phase, ...]) -> np.ndarray:

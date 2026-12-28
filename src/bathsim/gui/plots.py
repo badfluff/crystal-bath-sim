@@ -49,7 +49,7 @@ class PlotKind:
 KINDS = (
     PlotKind("temperature", "Temperature", "°C", 2, 1.0),
     PlotKind("error", "Error", "°C, bath minus target", 3, 0.1, "Keep zero in view", (0.0,)),
-    PlotKind("rate", "Cooling rate", "°C/h, over 10 min", 3, 0.2),
+    PlotKind("rate", "Cooling rate", "°C/h", 3, 0.2),
     PlotKind("duty", "Heater duty", "%", 1, 5.0, "0 to 100 %", (0.0, 100.0)),
 )
 
@@ -562,15 +562,24 @@ class TimePlot(QWidget):
         self.header.setText("&nbsp;&nbsp;".join(parts))
 
     def _note(self) -> str:
-        if self.kind.key == "duty" and self._curves:
-            minutes = next(iter(self._curves.values())).trace.duty_window_min
-            return f"averaged over {minutes:.2g} min"
-        return {"temperature": "dashed: target", "rate": "dashed: target rate"}.get(
-            self.kind.key, ""
-        )
+        dashed = {"temperature": "dashed: target", "rate": "dashed: target rate"}
+        parts = [window_note(self.kind, self._curves), dashed.get(self.kind.key, "")]
+        return ", ".join(p for p in parts if p)
 
     def _number(self, y: float) -> str:
         return f"{y:.{self.kind.digits}f}" if np.isfinite(y) else "–"
+
+
+def window_note(kind: PlotKind, curves: Mapping[str, Curve]) -> str:
+    """How long a stretch of time each point of these curves stands for, if not an instant."""
+    traces = [c.trace for c in curves.values()]
+    if kind.key == "duty" and traces:
+        return f"averaged over {traces[0].duty_window_min:.2g} min"
+    if kind.key == "rate" and traces:
+        # A real log and a simulated run differ.
+        minutes = dict.fromkeys(f"{t.rate_window_min:g}" for t in traces)
+        return f"slope over {' and '.join(minutes)} min"
+    return ""
 
 
 def color_of(theme: Theme, slot: int) -> str:

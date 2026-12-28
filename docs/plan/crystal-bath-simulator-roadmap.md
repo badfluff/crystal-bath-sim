@@ -372,6 +372,8 @@ Repo (private, on GitHub), `pyproject.toml`, uv, pytest, ruff, the package layou
 > | Which temperature is scored (S3-D7) | True water and measured | True *probe* and measured | The data-driven models have no water temperature, and the scores agree to within about 2% |
 > | `progress` and `cancel`, `describe()` for a whole scenario (§5.1) | Stage not specified | Built in Stage 3 | `Session` and the Stage 3c sliders need them |
 
+> **Fourth addendum to Stage 3 (28 Dec 2026).** The main rate-error window (S3-D5) is now 3 min instead of 10, and 10 min only for sensor readings. Tommy decided this after comparing windows from 1 to 10 min: 10 min flattens real swings, and rounding disturbs shorter windows on readings. See [metrics.md](../metrics.md#why-3-minutes).
+
 ### Stage 3b: C++ engine
 *Added 24 Dec 2026.* The goal is a 3-day run in well under a second, so changing a constant updates the plot live.
 

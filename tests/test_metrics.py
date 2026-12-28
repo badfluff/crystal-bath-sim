@@ -54,11 +54,25 @@ def test_swing_shows_in_the_short_window_and_hides_in_the_long_one():
     assert m["ripple_rms_C"] == pytest.approx(A / math.sqrt(2), rel=0.01)
     assert m["ripple_pp_C"] == pytest.approx(2 * A, rel=0.05)  # the line fit tilts it a little
     # Fitting a line over a window of width w scales a sine's slope by a known factor.
-    x = math.pi * 600 / period
+    x = math.pi * 180 / period
     peak = A * 2 * math.pi / period * H * 3 * (math.sin(x) - x * math.cos(x)) / x**3
     assert m["rate_error_worst_C_per_h"] == pytest.approx(peak, rel=0.01)
     assert m["rate_error_long_rms_C_per_h"] < 0.15 * m["rate_error_rms_C_per_h"]
     assert m["reversals"] == 21  # 20 swings; it climbs first thing and out of every dip
+
+
+def test_readings_are_scored_over_the_longer_window():
+    def swing(t):
+        return 0.5 * np.sin(2 * np.pi * t / 1800)
+
+    worst = "rate_error_worst_C_per_h"
+    o = api.MetricOptions()
+    same = api.MetricOptions(rate_window_min=o.sensor_rate_window_min)
+    readings = score(RAMP, swing, readings=True)[worst]
+    assert readings == score(RAMP, swing, options=same)[worst]
+    assert readings < 0.95 * score(RAMP, swing)[worst]
+    assert "over 3 min" in api.score_label(worst, o)
+    assert "over 10 min" in api.score_label(worst, o, "measured")
 
 
 def test_trouble_at_the_start_is_scored_separately():
@@ -87,7 +101,7 @@ def test_sensor_effects_are_not_blamed_on_the_controller():
     for noise in (0, 0.02, 0.05):
         T = target + np.random.default_rng(1).normal(0, noise, len(t))
         T = np.floor(T / 0.0625 + 0.5) * 0.0625
-        m = api.score_phase(RAMP, t, T, target, smooth=True)
+        m = api.score_phase(RAMP, t, T, target, readings=True)
         assert m["reversals"] == 0
         assert m["rate_error_rms_C_per_h"] < 0.06
         assert m["rate_error_long_rms_C_per_h"] < 0.01
@@ -135,7 +149,7 @@ def test_sliding_slope_matches_polyfit_on_uneven_samples():
 def test_too_few_samples_gives_no_score():
     m = score(Phase("ramp", 0, H, 50, 49.5), lambda t: 0 * t, dt=300)
     assert math.isnan(m["rate_error_rms_C_per_h"]) and not math.isnan(m["rms_error_C"])
-    short = score(Phase("ramp", 0, 300, 50, 49.9), lambda t: 0 * t)
+    short = score(Phase("ramp", 0, 150, 50, 49.9), lambda t: 0 * t)
     assert math.isnan(short["rate_error_worst_C_per_h"])
 
 
@@ -193,7 +207,7 @@ def test_metrics_prefer_the_gentler_integral_on_every_model(model):
         assert v["default"] > 2 * v["gentle"], name
     assert c.get(0, "settling_h")["gentle"] < 2.5
     text = str(c)
-    assert "default" in text and "gentle" in text and "Rate error over 10 min, RMS" in text
+    assert "default" in text and "gentle" in text and "Rate error over 3 min, RMS" in text
 
 
 def test_scores_of_a_run():
@@ -238,3 +252,15 @@ def test_cooling_rate_is_centered():
     when, rate = api.cooling_rate(t, T, 10)
     assert when[0] == 300 and when[-1] == t[-1] - 300
     assert rate == pytest.approx(-0.5)
+
+
+def test_cooling_rate_to_the_ends_is_right_for_a_bend():
+    t = np.append(np.arange(0, 7200, 10.0), 7195.0)
+    h = t / 3600
+    T = 50 - 0.5 * h + 3 * h**2
+    middle, short = api.cooling_rate(t, T)
+    when, rate = api.cooling_rate(t, T, to_the_ends=True)
+    assert when[0] == 0 and when[-1] == t[-1] and (np.diff(when) > 0).all()
+    assert rate == pytest.approx(-0.5 + 6 * when / 3600, abs=0.02)
+    inside = np.isin(when, middle)
+    assert inside.sum() == len(middle) and (rate[inside] == short).all()

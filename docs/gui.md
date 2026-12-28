@@ -43,7 +43,7 @@ Saving writes the file anew, which removes its comments. The window asks first.
 |---|---|
 | Temperature | The bath (its true temperature at the probe) and the target, dashed |
 | Error | Bath minus target |
-| Cooling rate | Slope of the bath over 10 min, as in the main [score](metrics.md), and the target's slope, dashed |
+| Cooling rate | Slope of the bath over 3 min, as in the main [score](metrics.md), and the target's slope, dashed. A real log and its replay use 10 min, because the sensor's rounding disturbs shorter windows, and start 5 min in |
 | Heater duty | Averaged over 10 min, or over 1% of a run shorter than 17 h |
 
 - **Drag** over a plot to zoom in. A sideways drag selects a stretch of time for all plots, an up or down drag a height for that plot, and a diagonal drag both. **Esc** cancels it.
