@@ -93,8 +93,8 @@ def _parse_time(s: str) -> datetime:
     return datetime.fromisoformat(s.strip())
 
 
-def _to_float(s: str) -> float:
-    s = s.strip()
+def _to_float(s: str | None) -> float:
+    s = (s or "").strip()  # None: the row was cut off
     return float(s) if s else float("nan")
 
 

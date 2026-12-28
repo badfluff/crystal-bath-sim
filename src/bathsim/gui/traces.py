@@ -67,6 +67,40 @@ def trace_of(result: api.SimResult) -> Trace:
     )
 
 
+def trace_of_log(log: api.MeasuredRun) -> Trace:
+    """The curves of a cleaned log of the real bath. Without a target, there is no error."""
+    return _measured(log.t_s, log.T_C, log.target_C, log.duty)
+
+
+def trace_of_replay(run: api.Trajectory, log: api.MeasuredRun) -> Trace:
+    """The curves of a model that got the log's heater duty. Its duty isn't drawn twice."""
+    target = None
+    if log.target_C is not None:
+        target = log.target_C[np.clip(np.searchsorted(log.t_s, run.t, "right") - 1, 0, None)]
+    return _measured(run.t, run["T_probe"], target, None)
+
+
+def _measured(
+    t: np.ndarray, T: np.ndarray, target: np.ndarray | None, duty: np.ndarray | None
+) -> Trace:
+    """A log is short and mostly heat-up, so the scaling looks at all of it."""
+    h = t / 3600
+    nothing = _always(np.zeros(0), np.zeros(0))
+    lines = {"temperature": _always(h, T), "error": nothing, "duty": nothing}
+    targets = {}
+    if target is not None and np.isfinite(target).any():
+        lines["error"] = _always(h, T - target)
+        targets["temperature"] = _always(h, target)
+    window = min(RATE_WINDOW_MIN, t[-1] / 60 / 100)
+    if duty is not None:
+        lines["duty"] = _always(h, 100 * averaged(t, duty, 60 * window))
+    # Evenly spaced, because the slope is a fit over a fixed time.
+    even = np.arange(0.0, t[-1], 1.0)
+    mid, rate = api.cooling_rate(even, np.interp(even, t, T), RATE_WINDOW_MIN)
+    lines["rate"] = _always(mid / 3600, rate)
+    return Trace(float(h[-1]), lines, targets, (), window)
+
+
 def close_to_target(t: np.ndarray, error: np.ndarray, phases: tuple[api.Phase, ...]) -> np.ndarray:
     """False while the bath is still on its way after a step or at the start."""
     near = np.ones(len(t), bool)

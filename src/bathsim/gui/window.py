@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, Qt
@@ -21,11 +22,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from bathsim.gui import editor
+from bathsim.gui import editor, export
 from bathsim.gui.messages_panel import MessagesPanel
 from bathsim.gui.model_check import ModelCheck
 from bathsim.gui.model_check_panel import ModelCheckPanel
 from bathsim.gui.plots import KINDS, Curve, TimeAxis, TimePlot
+from bathsim.gui.real_log import RealLog
+from bathsim.gui.real_log_panel import RealLogPanel
 from bathsim.gui.runs_panel import RunsPanel
 from bathsim.gui.scores_panel import ScoresPanel
 from bathsim.gui.segment_bar import SegmentBar
@@ -34,10 +37,10 @@ from bathsim.gui.theme import MODES, ThemeSwitch
 from bathsim.gui.workbench import Workbench
 
 #: Raise this when panels are added or renamed, so that older saved layouts are ignored.
-LAYOUT_VERSION = 5
+LAYOUT_VERSION = 6
 
 #: The panels below the plots, as tabs.
-BELOW = ("runs", "scores", "check", "messages")
+BELOW = ("runs", "scores", "check", "log", "messages")
 
 Area = Qt.DockWidgetArea
 
@@ -107,8 +110,14 @@ class MainWindow(QMainWindow):
             "check", "Model check", ModelCheckPanel(self.check, themes), Area.BottomDockWidgetArea
         )
         self.check.changed.connect(self._show_curves)
+        self.log = RealLog(bench)
+        log_panel = RealLogPanel(self.log, themes)
+        log_panel.asked_for_file.connect(self.ask_log)
+        self._add_panel("log", "Real log", log_panel, Area.BottomDockWidgetArea)
+        self.log.changed.connect(self._show_curves)
         # A tab behind another counts as visible to Qt, except for this signal.
         self.docks["check"].visibilityChanged.connect(self.check.watch)
+        self.docks["log"].visibilityChanged.connect(self.log.watch)
         self.docks["scores"].visibilityChanged.connect(self.scores.set_on_screen)
         self.messages = MessagesPanel(bench, themes)
         self._add_panel("messages", "Messages", self.messages, Area.BottomDockWidgetArea)
@@ -199,6 +208,18 @@ class MainWindow(QMainWindow):
 
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addActions([self.new_action, self.open_action, self.save_action, save_as])
+        file_menu.addSeparator()
+        file_menu.addAction(self._action("Open a &log…", self.ask_log))
+        file_menu.addSeparator()
+        for title, ending, save in (
+            ("Export the plots as a &picture…", ".png", self.save_picture),
+            ("Export the run's &data…", ".csv", self.save_data),
+        ):
+            file_menu.addAction(
+                self._action(
+                    title, partial(self.ask_export, title.strip("…").replace("&", ""), ending, save)
+                )
+            )
         file_menu.addSeparator()
         file_menu.addAction(quit_action)
 
@@ -317,6 +338,47 @@ class MainWindow(QMainWindow):
         )
         return bool(name) and self.save_file(Path(name))
 
+    def ask_log(self) -> None:
+        start = self.log.log.source_path if self.log.log else self.bench.path
+        folder = str(start.parent if start else Path.cwd())
+        name, _ = QFileDialog.getOpenFileName(self, "Open a log", folder, "Logs (*.csv)")
+        if name:
+            self.open_log(Path(name))
+
+    def open_log(self, path: Path) -> bool:
+        """Show a log of the real bath, or explain why not."""
+        try:
+            self.log.open(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Can't open this log", str(exc))
+            return False
+        self.docks["log"].show()
+        self.docks["log"].raise_()
+        return True
+
+    def ask_export(self, title: str, ending: str, save) -> None:
+        """Ask for a file name, and give it to ``save``."""
+        if self.bench.run is None:
+            QMessageBox.warning(self, title, "There is no run yet.")
+            return
+        start = (self.bench.path or Path.cwd() / "run").with_suffix(ending)
+        name, _ = QFileDialog.getSaveFileName(self, title, str(start), f"*{ending}")
+        if not name:
+            return
+        try:
+            save(Path(name) if Path(name).suffix else Path(name).with_suffix(ending))
+        except OSError as exc:
+            QMessageBox.warning(self, title, str(exc))
+
+    def save_picture(self, path: Path) -> None:
+        """The plots that aren't closed, with the curves and time range they have now."""
+        kinds = [k for k in KINDS if not self.docks[k.key].isHidden()] or list(KINDS)
+        export.save_picture(path, self.bench.name, self.curves(), kinds, self.axis)
+
+    def save_data(self, path: Path) -> None:
+        """Every signal of the current run."""
+        self.bench.run.result.to_csv(path)
+
     def save_file(self, path: Path) -> bool:
         path = path if path.suffix else path.with_suffix(".toml")
         try:
@@ -376,6 +438,14 @@ class MainWindow(QMainWindow):
         """What the plots should show, with the current run first."""
         bench = self.bench
         out = {}
+        if self.log.watched and self.log.trace is not None:
+            if self.log.show_log:
+                out["log"] = Curve("Measured", 1, self.log.trace)
+            if self.log.show_model and self.log.replay is not None:
+                out["replay"] = Curve("Model, same heater duty", 2, self.log.replay)
+            if self.log.show_run and bench.run is not None:
+                out["current"] = Curve("Current run", 0, bench.run.trace)
+            return out
         if self.check.watched and self.check.rows:
             for row in self.check.rows:
                 if row.run is not None and row.visible and row.color is not None:
