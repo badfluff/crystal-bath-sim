@@ -39,6 +39,7 @@ s.undo()
 |---|---|
 | `run()` | Run now and return the result |
 | `run_async()` | Run in the background and return at once |
+| `check()` | `issues` and the prepared run together. `run_async(s.check().run)` checks the scenario once instead of twice |
 | `cancel()` | Stop. No result will follow |
 | `wait(timeout=None)` | Wait for the background run |
 | `running`, `result`, `error` | Is something running, the newest result, and why the latest run failed |

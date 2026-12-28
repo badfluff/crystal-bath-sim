@@ -36,6 +36,7 @@ class ModelCheckPanel(QWidget):
         layout.addWidget(self.note)
         layout.addWidget(self.table)
         check.changed.connect(self.refresh)
+        check.bench.scores_changed.connect(self.refresh)
         themes.changed.connect(self.refresh)
         self.refresh()
 
@@ -47,7 +48,7 @@ class ModelCheckPanel(QWidget):
             else "The same controller and target on every model. ▲ marks the worst score. "
             "Other models use their own default values."
         )
-        if rows and rows[0].run is not None:
+        if rows and rows[0].run is not None and rows[0].run.scores is not None:
             self.columns = columns_for(rows[0].run.scores)
         shape = (tuple(r.name for r in rows), tuple(self.columns))
         self.table.blockSignals(True)
@@ -100,13 +101,14 @@ class ModelCheckPanel(QWidget):
             if self.columns:
                 self._show_problem(i, row.problem)
         for j, column in enumerate(self.columns):
-            numbers = [column.value(r.run.scores) if r.run else math.nan for r in rows]
+            scores = [r.run.scores if r.run else None for r in rows]
+            numbers = [column.value(s) if s else math.nan for s in scores]
             losers = worst(numbers)
             for i, value in enumerate(numbers):
                 if rows[i].problem:
                     continue
                 cell = t.item(i, 1 + j)
-                text = "…" if rows[i].run is None else api.format_score(column.metric, value)
+                text = "…" if scores[i] is None else api.format_score(column.metric, value)
                 cell.setText(("▲ " if i in losers else "") + text)
                 set_bold(cell, i in losers)
                 cell.setForeground(QColor(theme.error if i in losers else theme.text))

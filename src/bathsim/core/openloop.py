@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -29,8 +30,8 @@ class Trajectory:
     """Recorded result of a run. Arrays are aligned with ``t``."""
 
     t: np.ndarray
-    states: dict[str, np.ndarray]
-    outputs: dict[str, np.ndarray]
+    states: Mapping[str, np.ndarray]
+    outputs: Mapping[str, np.ndarray]
     u_cmd_W: np.ndarray
     u_applied_W: np.ndarray
     T_room: np.ndarray

@@ -306,3 +306,16 @@ def test_open_starts_over_but_keeps_pins(s):
     s.open(other)
     assert s.scenario is other and s.result is None
     assert not s.can_undo and not s.can_redo and list(s.pinned) == ["before"]
+
+
+def test_a_checked_run_needs_no_second_check(s):
+    checked = s.check()
+    assert checked.issues == s.issues == []
+    s.run_async(checked.run)
+    assert s.wait(10) and s.is_current
+    s.set_value("setpoint.T_C", 45)
+    with pytest.raises(ValueError, match="another scenario"):
+        s.run_async(checked.run)
+    s.set_value("setpoint.T_C", -500)
+    checked = s.check()
+    assert checked.run is None and checked.issues == s.issues != []

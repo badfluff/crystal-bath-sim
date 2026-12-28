@@ -5,7 +5,10 @@ Panels read from here and send their changes here. They don't know each other.
 
 from __future__ import annotations
 
+import logging
+import math
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,15 +37,23 @@ STARTER = {
 #: While a slider moves, runs up to this long (seconds) still reach the plots. Dropping them
 #: earlier would freeze the plots until the slider stops.
 GRACE_S = 1.0
+#: At least this long (ms) between two checks of a changing scenario, and at most this long to
+#: wait for a run in progress. A check costs the window's thread about 10 ms.
+LEAST_GAP_MS, MOST_WAIT_MS = 25, 150
+#: Scoring takes about as long as a run, so it starts when nothing has changed for this long (ms).
+QUIET_MS = 100
+
+_log = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
+@dataclass(eq=False)
 class Run:
     """A finished run with everything the window shows of it."""
 
     result: api.SimResult
     trace: Trace
-    scores: api.Metrics
+    #: None until they have been worked out.
+    scores: api.Metrics | None = None
 
 
 @dataclass
@@ -60,7 +71,7 @@ MOST_PINS = 7
 
 
 def run_of(result: api.SimResult) -> Run:
-    return Run(result, trace_of(result), result.metrics())
+    return Run(result, trace_of(result))
 
 
 class Workbench(QObject):
@@ -72,6 +83,8 @@ class Workbench(QObject):
     file_changed = Signal()
     #: A new run is ready, or the old one is gone.
     run_changed = Signal()
+    #: A run got its scores.
+    scores_changed = Signal()
     #: A run was pinned, renamed, hidden or removed.
     pins_changed = Signal()
     #: ``status`` has a new text.
@@ -81,6 +94,7 @@ class Workbench(QObject):
     _compiled = Signal(object)
     _event = Signal(object)
     _ready = Signal(object, int)
+    _scored = Signal(object, object)
 
     def __init__(self, prefs: QSettings) -> None:
         super().__init__()
@@ -100,9 +114,16 @@ class Workbench(QObject):
         self.saved = starter
         self._opened = 0  # counts files, to tell apart what belongs to which
         self.session = api.Session(starter, grace_s=GRACE_S)
-        # Checking and showing a change takes a few milliseconds, so a fast drag is thinned out.
-        self._soon = QTimer(self, singleShot=True, interval=25)
+        # A change is checked at once if nothing is going on. During a run the changes are
+        # collected, because only the newest will be run next.
+        self._soon = QTimer(self, singleShot=True)
         self._soon.timeout.connect(self._scenario_settled)
+        self._checked_at = -math.inf
+        self._quiet = QTimer(self, singleShot=True, interval=QUIET_MS)
+        self._quiet.timeout.connect(self._score_next)
+        self._scoring: threading.Thread | None = None
+        self._scored.connect(self._take_scores)
+        self._last_scores: api.Metrics | None = None
         self._event.connect(self._handle)
         self._ready.connect(self._show)
         self._compiling: threading.Thread | None = None
@@ -135,9 +156,10 @@ class Workbench(QObject):
     def _start_with(self, scenario: api.Scenario, path: Path | None) -> None:
         self.path = path
         self.saved = scenario
-        self.run = None
+        self.run = self._last_scores = None
         self.ranges.forget_automatic()
         self.session.open(scenario)
+        self.issues = self.session.issues
         self._opened += 1
         self.run_changed.emit()
         self.file_changed.emit()
@@ -168,8 +190,8 @@ class Workbench(QObject):
 
     @property
     def busy(self) -> bool:
-        """Whether a change is still on its way to the panels, or a run is going."""
-        return self.updating or self.session.running
+        """Whether a change is still on its way to the panels, or a run or its scores are."""
+        return self.updating or self.session.running or self.scoring
 
     # ---- running -------------------------------------------------------------------------
 
@@ -184,10 +206,10 @@ class Workbench(QObject):
         if on and not self.session.is_current:
             self.start()
 
-    def start(self) -> None:
-        """Run the current scenario in the background."""
+    def start(self, prepared: api.PreparedRun | None = None) -> None:
+        """Run the current scenario in the background. ``prepared`` saves checking it again."""
         try:
-            self.session.run_async()
+            self.session.run_async(prepared)
         except api.ValidationError as exc:
             self.session.cancel()  # a run in progress no longer fits what the window shows
             first = messages_of(exc.issues, self.session.scenario.controller_path())[0]
@@ -200,6 +222,9 @@ class Workbench(QObject):
             self._compiling.join(10)
         self.session.cancel()
         self.session.wait(5)
+        self._quiet.stop()
+        if self._scoring is not None:
+            self._scoring.join(10)
 
     # ---- the controller file -------------------------------------------------------------
 
@@ -301,30 +326,41 @@ class Workbench(QObject):
     def _from_session(self, event: api.Event) -> None:
         """Called by the session, on the background thread during a run."""
         if event.kind == "result":
-            # Scoring takes about as long as the run itself, so it is done here as well.
             self._ready.emit(run_of(event.value), self._opened)
         else:
             self._event.emit(event)
 
     def _handle(self, event: api.Event) -> None:
         if event.kind == "scenario":
+            if self._quiet.isActive():
+                self._quiet.start()  # not quiet yet
             if not self._soon.isActive():
-                self._soon.start()
+                gap = LEAST_GAP_MS - 1000 * (time.monotonic() - self._checked_at)
+                self._soon.start(MOST_WAIT_MS if self.session.running else math.ceil(max(gap, 0)))
         elif event.kind == "progress":
             if event.value < 1:
                 self._say(f"Running, {100 * event.value:.0f} %")
         elif event.kind == "run_failed":
             self._say(event.value, bad=True)
+            self._run_ended()
         elif event.kind == "cancelled":
             self._say("Stopped")
+            self._run_ended()
+
+    def _run_ended(self) -> None:
+        """Changes that waited for the run needn't wait any longer."""
+        if self._soon.isActive():
+            self._soon.start(0)
 
     def _scenario_settled(self) -> None:
         path = self.session.scenario.controller_path()
         self.watch.watch(api.controller_files(path) if path else ())
-        self.issues = self.session.issues
+        checked = self.session.check()
+        self._checked_at = time.monotonic()
+        self.issues = checked.issues
         self.scenario_changed.emit()
         if self._auto or self.run is None:
-            self.start()
+            self.start(checked.run)
         elif not self.session.is_current:
             self._say("Changed since this run. Press F5 to run")
         else:
@@ -334,8 +370,61 @@ class Workbench(QObject):
         if opened != self._opened:
             return  # another file was opened in the meantime
         self.run = run
+        self._quiet.start()
         self._say(_time_of(run))
         self.run_changed.emit()
+        self._run_ended()
+
+    # ---- scores --------------------------------------------------------------------------
+
+    @property
+    def scores(self) -> api.Metrics | None:
+        """The current run's scores. Until they are ready, those of the last run that has them."""
+        return self.run.scores if self.run and self.run.scores else self._last_scores
+
+    @property
+    def scores_are_old(self) -> bool:
+        """Whether :attr:`scores` still belongs to an earlier run."""
+        return self.run is not None and self.run.scores is None
+
+    @property
+    def scoring(self) -> bool:
+        """Whether scores are being worked out, or soon will be."""
+        return self._quiet.isActive() or self._scoring is not None
+
+    def _score_next(self) -> None:
+        """Score one run in the background: the current one first, then pinned ones."""
+        if self._scoring is not None:
+            return  # it calls this again when it is done
+        if self.updating or self.session.running:
+            self._quiet.start()
+            return
+        runs = [self.run, *(p.run for p in self.pins.values())]
+        run = next((r for r in runs if r is not None and r.scores is None), None)
+        if run is None:
+            return
+
+        def work() -> None:
+            scores = None
+            try:
+                scores = run.result.metrics()
+            except Exception:
+                _log.exception("scoring failed")
+            finally:
+                self._scored.emit(run, scores)
+
+        self._scoring = threading.Thread(target=work, name="scores", daemon=True)
+        self._scoring.start()
+
+    def _take_scores(self, run: Run, scores: api.Metrics | None) -> None:
+        self._scoring = None
+        if scores is None:
+            return
+        run.scores = scores
+        if run is self.run:
+            self._last_scores = scores
+        self.scores_changed.emit()
+        self._score_next()
 
     def _say(self, text: str, bad: bool = False) -> None:
         if (text, bad) != (self.status, self.status_is_bad):

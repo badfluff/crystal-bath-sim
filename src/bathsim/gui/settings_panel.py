@@ -277,7 +277,7 @@ class SettingsPanel(QScrollArea):
         return not (s.path.endswith(".param_set") and len(s.choices) < 2 and not s.value)
 
     def _show_problems(self) -> None:
-        issues = [i for i in self.bench.session.issues if i.severity == "error"]
+        issues = [i for i in self.bench.issues if i.severity == "error"]
         by_path = {i.path: i.message for i in issues}
         if "controller.file" in by_path:  # shown at the name, and in full under Messages
             by_path.setdefault("controller.name", by_path.pop("controller.file"))
@@ -326,6 +326,7 @@ class SettingsPanel(QScrollArea):
             slider.grabbed.connect(self.bench.session.begin_edit)
             slider.released.connect(self.bench.session.end_edit)
             slider.moved.connect(lambda v: self._set(s.path, v))
+            slider.moved.connect(lambda v: box.show_value(v / factor))  # don't wait for the run
             grid.addWidget(slider, i, 1)
             label.clicked.connect(lambda: self._ask_range(s.path))
 
