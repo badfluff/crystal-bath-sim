@@ -43,10 +43,13 @@ Saving writes the file anew, which removes its comments. The window asks first.
 |---|---|
 | Temperature | The bath (its true temperature at the probe) and the target, dashed |
 | Error | Bath minus target |
-| Cooling rate | Slope of the bath over 10 min, as in the main [score](metrics.md), and the target's slope, dashed |
+| Cooling rate | Slope of the bath over 3 min, as in the main [score](metrics.md), and the target's slope, dashed. A real log and its replay use 10 min, because the sensor's rounding disturbs shorter windows, and start 5 min in |
 | Heater duty | Averaged over 10 min, or over 1% of a run shorter than 17 h |
 
-- **Scroll** to zoom in time and **drag** to move. **Double-click** or press Home to see the whole run. All plots move together.
+- **Drag** over a plot to zoom in. A sideways drag selects a stretch of time for all plots, an up or down drag a height for that plot, and a diagonal drag both. **Esc** cancels it.
+- **Zoom back** (Backspace) undoes the last selection, one at a time.
+- **Scroll** to zoom in time. **Drag with the right button,** or with Shift, to move through time. Dragging the time labels does the same. All plots move together.
+- **Double-click** to see the whole run, with that plot's height fitted again. Home only shows the whole run.
 - **Click a segment** in the bar above the temperature to zoom to it. Click it again to see everything.
 - **Point** at a time to read every plot there.
 - **The height** follows one rule in every plot: it fits all curves and targets in view, with a small margin.

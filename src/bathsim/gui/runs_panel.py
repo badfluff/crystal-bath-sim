@@ -125,9 +125,8 @@ class RunsPanel(QWidget):
             head.setTextAlignment(side | Qt.AlignmentFlag.AlignVCenter)
             t.setHorizontalHeaderItem(i, head)
         for i, column in enumerate(self.columns):
-            info = api.METRICS[column.metric]
             t.horizontalHeaderItem(FIRST_SCORE + i).setToolTip(
-                info.label.format(**api.MetricOptions().to_dict())
+                api.score_label(column.metric, api.MetricOptions())
             )
         for row, (name, *_) in enumerate(runs):
             item = text_item()

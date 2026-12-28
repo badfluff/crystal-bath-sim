@@ -7,7 +7,7 @@ import pytest
 from helpers import ROOT
 
 from bathsim import api
-from bathsim.gui.traces import averaged, close_to_target, trace_of
+from bathsim.gui.traces import averaged, close_to_target, trace_of, trace_of_log
 
 
 @pytest.fixture(scope="module")
@@ -26,6 +26,16 @@ def test_the_target_rate_is_a_staircase(recipe):
         middle = (phase.t_start_s + phase.t_end_s) / 7200
         rate = 0 if phase.kind == "step" else phase.rate_C_per_h
         assert np.interp(middle, line.t_h, line.y) == pytest.approx(rate)
+
+
+def test_the_cooling_rate_covers_the_whole_run_but_not_a_whole_log(recipe):
+    _, trace = recipe
+    line = trace.lines["rate"]
+    assert line.t_h[0] == 0 and line.t_h[-1] == pytest.approx(trace.end_h)
+    assert (np.diff(line.t_h) > 0).all() and trace.rate_window_min == 3
+    log = trace_of_log(api.load_log(ROOT / "data" / "logs" / "session_5.csv"))
+    assert log.rate_window_min == 10
+    assert log.lines["rate"].t_h[0] == pytest.approx(5 / 60)
 
 
 def test_the_heat_up_ends_when_the_bath_is_close_to_its_target(recipe):

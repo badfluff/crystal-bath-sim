@@ -9,7 +9,7 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication
 
-from bathsim.gui.plots import Curve, PlotKind, Scale, TimeAxis, TimePlot, color_of
+from bathsim.gui.plots import Curve, PlotKind, Scale, TimeAxis, TimePlot, color_of, window_note
 from bathsim.gui.theme import LIGHT
 
 WIDTH = 1100
@@ -64,7 +64,8 @@ def picture(
         write(x, 34, "Dashed: target", LIGHT.dim, normal)
     y = top
     for kind, height in zip(kinds, heights, strict=True):
-        write(write(14, y + 3, kind.title, LIGHT.text, bold), y + 3, kind.unit, LIGHT.dim, normal)
+        note = ", ".join(p for p in (kind.unit, window_note(kind, curves)) if p)
+        write(write(14, y + 3, kind.title, LIGHT.text, bold), y + 3, note, LIGHT.dim, normal)
         plot = TimePlot(kind, own_axis, LIGHT, LINE_WIDTH)
         plot.resize(WIDTH, height)
         plot.view.resize(WIDTH, height)

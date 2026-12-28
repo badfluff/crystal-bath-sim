@@ -110,16 +110,15 @@ class ScoresPanel(QWidget):
         set_bold(head, True)
         t.setItem(row, 0, head)
         t.setSpan(row, 0, 1, t.columnCount())
-        options = runs[0].options.to_dict()
         for name in runs[0].scores[phase].names():
             values = [m.get(phase, name, self.signal) for m in runs]
             if all(v != v for v in values):  # NaN: this score needs the other temperature
                 continue
             row = t.rowCount()
             t.insertRow(row)
-            info = api.METRICS[name]
-            t.setItem(row, 0, text_item(f"   {info.label.format(**options)}"))
-            unit = text_item(info.unit)
+            label = api.score_label(name, runs[0].options, self.signal)
+            t.setItem(row, 0, text_item(f"   {label}"))
+            unit = text_item(api.METRICS[name].unit)
             unit.setForeground(QColor(self.themes.theme.dim))
             t.setItem(row, 1, unit)
             distances = [abs(v) for v in values]  # a mean error of -1 is worse than 0.1

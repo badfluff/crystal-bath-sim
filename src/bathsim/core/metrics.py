@@ -40,7 +40,15 @@ class MetricOptions(ParamsBase):
     """Windows and thresholds used by the metrics."""
 
     rate_window_min: float = param(
-        10, unit="min", min=1, max=600, doc="Window for the main cooling-rate error", log=True
+        3, unit="min", min=1, max=600, doc="Window for the main cooling-rate error", log=True
+    )
+    sensor_rate_window_min: float = param(
+        10,
+        unit="min",
+        min=1,
+        max=600,
+        doc="The same for sensor readings, which are rounded",
+        log=True,
     )
     long_window_min: float = param(
         60, unit="min", min=1, max=1440, doc="Window for the overall cooling-rate error", log=True
@@ -128,15 +136,37 @@ def sliding_slope(t: np.ndarray, y: np.ndarray, window_s: float) -> tuple[np.nda
 
 
 def cooling_rate(
-    t: np.ndarray, T: np.ndarray, window_min: float = 10.0
+    t: np.ndarray, T: np.ndarray, window_min: float = 3.0, *, to_the_ends: bool = False
 ) -> tuple[np.ndarray, np.ndarray]:
     """How fast ``T`` changes, as a curve: times in seconds and slopes in °C/h.
 
     Each slope is a straight-line fit over ``window_min``, as in the rate-error scores, and
     belongs to the middle of its window. So the curve starts and ends half a window inside.
+
+    With ``to_the_ends``, the slope of a parabola through the first and last window fills
+    those two gaps. A line would be wrong there: only in the middle of a window does a bend
+    not change its slope. Leave it off for sensor readings, whose rounding a parabola follows.
     """
     slope, start = sliding_slope(t, T, 60 * window_min)
-    return start + 30 * window_min, slope
+    middle = start + 30 * window_min
+    if not to_the_ends or len(slope) == 0:
+        return middle, slope
+    first = t <= start[0] + 60 * window_min + _TOL
+    last = t >= t[-1] - 60 * window_min - _TOL
+    before, after = t[t < middle[0] - _TOL], t[t > middle[-1] + _TOL]
+    return (
+        np.concatenate([before, middle, after]),
+        np.concatenate(
+            [_bent_slope(t[first], T[first], before), slope, _bent_slope(t[last], T[last], after)]
+        ),
+    )
+
+
+def _bent_slope(t: np.ndarray, T: np.ndarray, when: np.ndarray) -> np.ndarray:
+    """Slope per hour, at the times ``when``, of the parabola that fits ``T`` best."""
+    middle = t.mean()
+    bend, slope, _ = np.polyfit((t - middle) / 3600, T, 2)
+    return slope + 2 * bend * (when - middle) / 3600
 
 
 def count_reversals(y: np.ndarray, threshold: float) -> int:
@@ -181,7 +211,7 @@ def score_phase(
     target: np.ndarray,
     *,
     options: MetricOptions | None = None,
-    smooth: bool = False,
+    readings: bool = False,
 ) -> dict[str, float]:
     """Temperature metrics of one phase.
 
@@ -191,8 +221,8 @@ def score_phase(
         T: Temperatures at those times.
         target: Target temperatures at those times.
         options: Windows and thresholds.
-        smooth: Average ``T`` before counting reversals. Use this for sensor readings, which
-            flicker between two steps.
+        readings: Whether ``T`` comes from a sensor. Its rounding calls for a longer window
+            for the rate error, and for averaging before reversals are counted.
     """
     o = (options or MetricOptions()).checked()
     # A jump at the end belongs to the next phase, so the last instant is left out.
@@ -204,10 +234,11 @@ def score_phase(
     if phase.kind != "step":  # in a step, the heat-up would swamp it
         out["mean_error_C"] = float(e.mean())
     if phase.kind == "ramp":
-        slope, start = sliding_slope(t, e, 60 * o.rate_window_min)
+        window = o.sensor_rate_window_min if readings else o.rate_window_min
+        slope, start = sliding_slope(t, e, 60 * window)
         late = slope[start >= phase.t_start_s + 3600 * o.ramp_start_h - _TOL]
         falling = T if phase.T_end_C < phase.T_start_C else -T
-        smoothed = moving_average(t, falling, o.smooth_s) if smooth else falling
+        smoothed = moving_average(t, falling, o.smooth_s) if readings else falling
         out |= {
             "rate_error_rms_C_per_h": _rms(slope),
             "rate_error_worst_C_per_h": _worst(slope),
@@ -288,7 +319,7 @@ class Metrics:
     def __str__(self) -> str:
         columns = {"true": lambda s: s.true, "measured": lambda s: s.measured}
         cells = [(k, [f(s) for s in self.scores]) for k, f in columns.items()]
-        return _table(self.scores, cells, self.options)
+        return _table(self.scores, cells, self.options, "true", note=True)
 
     def to_csv(self, path: str | Path) -> Path:
         """One row per value: phase, kind, start_h, end_h, signal, metric, value."""
@@ -322,7 +353,7 @@ class Comparison:
         columns = [
             (label, [getattr(s, self.signal) for s in m.scores]) for label, m in self.runs.items()
         ]
-        return _table(first.scores, columns, first.options)
+        return _table(first.scores, columns, first.options, self.signal)
 
 
 def compute_metrics(result: SimResult, options: MetricOptions | None = None) -> Metrics:
@@ -338,7 +369,7 @@ def compute_metrics(result: SimResult, options: MetricOptions | None = None) -> 
             PhaseScore(
                 phase,
                 score_phase(phase, *true, options=o) | duty,
-                score_phase(phase, *measured, options=o, smooth=True),
+                score_phase(phase, *measured, options=o, readings=True),
             )
         )
     return Metrics(tuple(scores), o)
@@ -374,12 +405,25 @@ def format_score(name: str, value: float | None) -> str:
     return text.removeprefix("-") if float(text) == 0 else text
 
 
+def score_label(name: str, options: MetricOptions, signal: Signal = "true") -> str:
+    """A metric's name, with the window it was scored over."""
+    values = options.to_dict()
+    if signal == "measured":
+        values["rate_window_min"] = options.sensor_rate_window_min
+    return METRICS[name].label.format(**values)
+
+
 def _table(
     scores: Sequence[PhaseScore],
     columns: list[tuple[str, list[dict[str, Any]]]],
     options: MetricOptions,
+    signal: Signal,
+    note: bool = False,
 ) -> str:
-    """A block per phase, with a row per metric and the given columns."""
+    """A block per phase, with a row per metric and the given columns.
+
+    ``note`` adds which window the measured scores use, when the labels name the other one.
+    """
     width = max(14, *(len(label) + 2 for label, _ in columns))
     lines = []
     for i, score in enumerate(scores):
@@ -392,8 +436,11 @@ def _table(
                 continue
             info = METRICS[name]
             cells = "".join(f"{format_score(name, v):>{width}}" for v in values)
-            label = info.label.format(**options.to_dict())
+            label = score_label(name, options, signal)
             lines.append(f"  {label:<34}{info.unit:<6}{cells}")
+    short, long = options.rate_window_min, options.sensor_rate_window_min
+    if note and short != long and any(s.phase.kind == "ramp" for s in scores):
+        lines += ["", f"Measured rate errors use {long:g} min instead of {short:g}."]
     return "\n".join(lines)
 
 
@@ -408,6 +455,7 @@ __all__ = [
     "compute_metrics",
     "count_reversals",
     "moving_average",
+    "score_label",
     "score_phase",
     "sliding_slope",
 ]

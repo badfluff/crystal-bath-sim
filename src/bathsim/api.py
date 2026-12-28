@@ -33,6 +33,7 @@ from bathsim.core.metrics import (
     compute_metrics,
     cooling_rate,
     format_score,
+    score_label,
     score_phase,
 )
 from bathsim.core.model import Env, InitialConditions
@@ -194,6 +195,7 @@ __all__ = [
     "run_open_loop",
     "save_param_set",
     "save_scenario",
+    "score_label",
     "score_phase",
     "simulate",
     "standard_input",
