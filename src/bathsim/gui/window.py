@@ -410,6 +410,10 @@ class MainWindow(QMainWindow):
         self.auto_action.toggled.connect(self.bench.set_auto)
         self.pin_action = self._action("&Pin run", self.pin, "Ctrl+P")
         self.run_action = self._action("&Run", self.bench.start, "F5")
+        self.back_action = self._action("&Zoom back", self.axis.go_back, "Backspace")
+        self.back_action.setToolTip("Undo the last area selected in a plot (Backspace)")
+        self.back_action.setEnabled(False)
+        self.axis.can_go_back.connect(self.back_action.setEnabled)
         self.zoom_action = self._action("Show &whole run", self.axis.show_all, "Home")
         self.heat_up_action = QAction("&Ignore heat-up", self, checkable=True)
         self.heat_up_action.setToolTip(
@@ -443,7 +447,7 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self._action("&Editor…", self.ask_editor))
 
         view_menu = self.menuBar().addMenu("&View")
-        view_menu.addActions([self.zoom_action, self.heat_up_action])
+        view_menu.addActions([self.back_action, self.zoom_action, self.heat_up_action])
         view_menu.addSeparator()
         for dock in self.docks.values():
             view_menu.addAction(dock.toggleViewAction())
@@ -468,7 +472,9 @@ class MainWindow(QMainWindow):
         bar.addSeparator()
         bar.addActions([self.undo_action, self.redo_action])
         bar.addSeparator()
-        bar.addActions([self.run_action, self.auto_action, self.pin_action, self.zoom_action])
+        bar.addActions([self.run_action, self.auto_action, self.pin_action])
+        bar.addSeparator()
+        bar.addActions([self.back_action, self.zoom_action])
         box = QCheckBox("Ignore heat-up", toolTip=self.heat_up_action.toolTip())
         box.toggled.connect(self.heat_up_action.setChecked)
         self.heat_up_action.toggled.connect(box.setChecked)

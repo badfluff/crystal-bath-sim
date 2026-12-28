@@ -3,20 +3,32 @@
 from __future__ import annotations
 
 import bisect
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QGraphicsRectItem,
+    QHBoxLayout,
+    QLabel,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from bathsim.gui.theme import Theme
 from bathsim.gui.traces import Line, Trace
 
 #: Pixels. Qt fills the outline of anything wider, which takes about 20 times as long.
 LINE_WIDTH = 1
+#: Pixels. A drag shorter than this is a click.
+LEAST_DRAG = 5
+#: Pixels. A drag this far in both directions selects a box. Otherwise only the longer one counts.
+LEAST_BOX = 20
 
 
 @dataclass(frozen=True)
@@ -62,6 +74,15 @@ class Curve:
     trace: Trace
 
 
+@dataclass(frozen=True)
+class Selection:
+    """The area being dragged over in one plot. None means that this direction doesn't change."""
+
+    plot: TimePlot
+    time: tuple[float, float] | None
+    height: tuple[float, float] | None
+
+
 class TimeAxis(QObject):
     """The time range and cursor that all plots share.
 
@@ -72,9 +93,15 @@ class TimeAxis(QObject):
     range_changed = Signal(float, float)
     #: Hours, or None when the mouse isn't over a plot.
     cursor_changed = Signal(object)
+    #: The :class:`Selection` that is being dragged, or None.
+    selection_changed = Signal(object)
+    #: Whether there is a zoom to go back from.
+    can_go_back = Signal(bool)
 
     def __init__(self) -> None:
         super().__init__()
+        #: What the time range was before each zoom, None for the whole run, and what else to undo.
+        self._earlier: list[tuple[tuple[float, float] | None, Callable[[], None]]] = []
         self.end_h = 1.0
         self.range = (0.0, 1.0)
         self.cursor: float | None = None
@@ -96,7 +123,23 @@ class TimeAxis(QObject):
         return lo <= 0 and hi >= self.end_h
 
     def show_all(self) -> None:
+        self._earlier.clear()
+        self.can_go_back.emit(False)
         self.set_range(0.0, self.end_h)
+
+    def remember(self, undo: Callable[[], None]) -> None:
+        """Call this before a zoom. ``undo`` puts back what isn't time."""
+        self._earlier.append((None if self.is_whole else self.range, undo))
+        self.can_go_back.emit(True)
+
+    def go_back(self) -> None:
+        """Undo the last zoom."""
+        if not self._earlier:
+            return
+        span, undo = self._earlier.pop()
+        self.can_go_back.emit(bool(self._earlier))
+        undo()
+        self.set_range(*(span or (0.0, self.end_h)))
 
     def set_range(self, lo: float, hi: float) -> None:
         least = self.end_h * 1e-4
@@ -151,15 +194,27 @@ class _ValueAxis(pg.AxisItem):
 
 
 class _TimeView(pg.ViewBox):
-    """A plot area where the mouse moves through time, or over the vertical axis, through values."""
+    """A plot area where the mouse zooms and moves.
+
+    Dragging selects an area. With the right button or Shift, it moves through time instead, as it
+    does over the time labels. Over the vertical axis, it moves through values.
+    """
 
     #: The lowest and highest value the user wants to see.
     height_wanted = Signal(float, float)
+    #: The time range and the heights dragged over so far, each of them or None. Then the same
+    #: when the button is released.
+    selecting = Signal(object, object)
+    selected = Signal(object, object)
+    double_clicked = Signal()
 
     def __init__(self, axis: TimeAxis) -> None:
         super().__init__(enableMenu=False)
         self._axis = axis
         self.setMouseEnabled(x=True, y=False)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self._moving = False
+        self._cancelled = False
 
     def wheelEvent(self, event, axis=None) -> None:
         factor = 0.999 ** event.delta()
@@ -175,10 +230,18 @@ class _TimeView(pg.ViewBox):
         event.accept()
 
     def mouseDragEvent(self, event, axis=None) -> None:
-        if event.button() != Qt.MouseButton.LeftButton:
+        right = event.button() == Qt.MouseButton.RightButton
+        if not right and event.button() != Qt.MouseButton.LeftButton:
             event.ignore()
             return
         event.accept()
+        if event.isStart():
+            shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            self._moving = right or shift or axis is not None
+            self._cancelled = False
+        if not self._moving:
+            self._select(event)
+            return
         if axis == 1:
             at, before = (self.mapSceneToView(p) for p in (event.scenePos(), event.lastScenePos()))
             lo, hi = self.viewRange()[1]
@@ -189,8 +252,32 @@ class _TimeView(pg.ViewBox):
         moved = min(max(moved, -lo), self._axis.end_h - hi)  # stop at the ends, don't squeeze
         self._axis.set_range(lo + moved, hi + moved)
 
+    def _select(self, event) -> None:
+        if self._cancelled:
+            return
+        area = self.sceneBoundingRect()
+        (x0, y0), (x1, y1) = (
+            (min(max(p.x(), area.left()), area.right()), min(max(p.y(), area.top()), area.bottom()))
+            for p in (event.buttonDownScenePos(), event.scenePos())
+        )
+        dx, dy = abs(x1 - x0), abs(y1 - y0)
+        box = min(dx, dy) >= LEAST_BOX
+        a, b = self.mapSceneToView(QPointF(x0, y0)), self.mapSceneToView(QPointF(x1, y1))
+        time = tuple(sorted((a.x(), b.x()))) if box or dx >= max(dy, LEAST_DRAG) else None
+        height = tuple(sorted((a.y(), b.y()))) if box or dy >= max(dx + 1, LEAST_DRAG) else None
+        if event.isFinish():
+            self.selecting.emit(None, None)
+            self.selected.emit(time, height)
+        else:
+            self.selecting.emit(time, height)
+
+    def cancel(self) -> None:
+        """Forget the area that is being dragged. The rest of the drag does nothing."""
+        self._cancelled = True
+        self.selecting.emit(None, None)
+
     def mouseDoubleClickEvent(self, event) -> None:
-        self._axis.show_all()
+        self.double_clicked.emit()
         event.accept()
 
 
@@ -238,6 +325,9 @@ class TimePlot(QWidget):
 
         box, values = _TimeView(axis), _ValueAxis()
         box.height_wanted.connect(self._set_by_hand)
+        box.selecting.connect(self._select)
+        box.selected.connect(self.zoom_to)
+        box.double_clicked.connect(self._show_all)
         values.double_clicked.connect(lambda: self._change(by_hand=None))
         self.view = pg.PlotWidget(viewBox=box, axisItems={"bottom": HoursAxis(), "left": values})
         item = self.view.getPlotItem()
@@ -257,7 +347,10 @@ class TimePlot(QWidget):
         self._cursor = pg.InfiniteLine(0, angle=90)
         self._cursor.setZValue(10)
         self._cursor.hide()
-        for thing in (self._zero, self._target, self._cursor):
+        self._selection = QGraphicsRectItem()
+        self._selection.setZValue(9)
+        self._selection.hide()
+        for thing in (self._zero, self._target, self._cursor, self._selection):
             self.view.addItem(thing, ignoreBounds=True)
 
         layout = QVBoxLayout(self)
@@ -267,6 +360,8 @@ class TimePlot(QWidget):
 
         self.view.scene().sigMouseMoved.connect(self._mouse_moved)
         self.view.viewport().installEventFilter(self)
+        self.view.installEventFilter(self)
+        axis.selection_changed.connect(self._show_selection)
         axis.range_changed.connect(self._show_range)
         axis.cursor_changed.connect(self._show_cursor)
         self.set_theme(theme)
@@ -377,6 +472,10 @@ class TimePlot(QWidget):
         self.view.showGrid(x=False, y=True, alpha=0.25)
         self._zero.setPen(pg.mkPen(theme.grid))
         self._cursor.setPen(pg.mkPen(theme.dim))
+        self._selection.setPen(pg.mkPen(theme.accent))
+        fill = QColor(theme.accent)
+        fill.setAlpha(45)
+        self._selection.setBrush(fill)
         self._target.setPen(pg.mkPen(theme.dim, width=self._line_width, style=Qt.PenStyle.DashLine))
         for key, curve in self._curves.items():
             self._items[key].setPen(self._pen(curve))
@@ -389,6 +488,40 @@ class TimePlot(QWidget):
 
     def _pen(self, curve: Curve):
         return pg.mkPen(color_of(self._theme, curve.color), width=self._line_width)
+
+    # ---- zoom ----------------------------------------------------------------------------
+
+    def zoom_to(self, time: tuple[float, float] | None, height: tuple[float, float] | None) -> None:
+        """Show a time range in all plots, and a height in this one. None leaves one as it is."""
+        if time is None and height is None:
+            return
+        before = self.scale.by_hand
+        self._axis.remember(
+            (lambda: None) if height is None else (lambda: self._change(by_hand=before))
+        )
+        if height is not None:
+            self._set_by_hand(*height)
+        if time is not None:
+            self._axis.set_range(*time)
+
+    def _show_all(self) -> None:
+        self._change(by_hand=None)
+        self._axis.show_all()
+
+    def _select(self, time, height) -> None:
+        nothing = time is None and height is None
+        self._axis.selection_changed.emit(None if nothing else Selection(self, time, height))
+
+    def _show_selection(self, selection: Selection | None) -> None:
+        """Shade the area. Other plots only show its time range."""
+        height = selection.height if selection and selection.plot is self else None
+        time = selection.time if selection else None
+        self._selection.setVisible(time is not None or height is not None)
+        if self._selection.isVisible():
+            (x0, x1), (y0, y1) = self.view.viewRange()
+            x0, x1 = time or (x0, x1)
+            y0, y1 = height or (y0, y1)
+            self._selection.setRect(QRectF(x0, y0, x1 - x0, y1 - y0))
 
     # ---- time and cursor -----------------------------------------------------------------
 
@@ -404,6 +537,10 @@ class TimePlot(QWidget):
     def eventFilter(self, watched, event) -> bool:
         if event.type() == QEvent.Type.Leave:
             self._axis.set_cursor(None)
+        elif event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+            if self._selection.isVisible():
+                self.view.getPlotItem().vb.cancel()
+                return True
         return super().eventFilter(watched, event)
 
     def _show_cursor(self, t_h: float | None) -> None:
