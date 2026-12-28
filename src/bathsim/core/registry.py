@@ -42,11 +42,13 @@ class Registry[T]:
         self.kind = kind
         self._entries: dict[str, RegistryEntry[T]] = {}
 
-    def register(self, name: str, obj: T, *, description: str, **meta: Any) -> T:
-        """Add a component. Registering the same name twice is an error."""
+    def register(
+        self, name: str, obj: T, *, description: str, replace: bool = False, **meta: Any
+    ) -> T:
+        """Add a component. A name that is taken is an error, unless ``replace`` is set."""
         if not name or not name.replace("_", "").isalnum() or name != name.lower():
             raise ValueError(f"{self.kind} name {name!r} must be lower_snake_case")
-        if name in self._entries:
+        if name in self._entries and not replace:
             raise ValueError(f"{self.kind} {name!r} is already registered")
         if not description:
             raise ValueError(f"{self.kind} {name!r} needs a description")

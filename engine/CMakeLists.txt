@@ -49,3 +49,5 @@ foreach(source ${controllers})
   target_compile_options(${name} PRIVATE ${math_options} ${warning_options})
   install(TARGETS ${name} DESTINATION bathsim_engine/controllers)
 endforeach()
+# Their source too, as a starting point for a user's own controller.
+install(FILES ${controllers} DESTINATION bathsim_engine/controller_sources)

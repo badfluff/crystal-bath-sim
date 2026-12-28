@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMainWindow,
     QMessageBox,
@@ -20,6 +21,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from bathsim.gui import editor
+from bathsim.gui.messages_panel import MessagesPanel
 from bathsim.gui.plots import KINDS, Curve, TimeAxis, TimePlot
 from bathsim.gui.runs_panel import RunsPanel
 from bathsim.gui.scores_panel import ScoresPanel
@@ -29,10 +32,10 @@ from bathsim.gui.theme import MODES, ThemeSwitch
 from bathsim.gui.workbench import Workbench
 
 #: Raise this when panels are added or renamed, so that older saved layouts are ignored.
-LAYOUT_VERSION = 3
+LAYOUT_VERSION = 4
 
 #: The panels below the plots, as tabs.
-BELOW = ("runs", "scores")
+BELOW = ("runs", "scores", "messages")
 
 Area = Qt.DockWidgetArea
 
@@ -97,6 +100,12 @@ class MainWindow(QMainWindow):
         self._add_panel("runs", "Runs", self.runs, Area.BottomDockWidgetArea)
         self.scores = ScoresPanel(bench, themes)
         self._add_panel("scores", "All scores", self.scores, Area.BottomDockWidgetArea)
+        self.messages = MessagesPanel(bench, themes)
+        self._add_panel("messages", "Messages", self.messages, Area.BottomDockWidgetArea)
+        self.messages.counted.connect(self._show_count)
+        self.messages.asked_for.connect(self.edit_code)
+        self.settings.open_code.connect(self.edit_code)
+        bench.compile_failed.connect(self.docks["messages"].raise_)
         self.segments.chosen.connect(self.scores.set_segment)
         self._make_actions()
         self.resize(1360, 900)
@@ -187,6 +196,8 @@ class MainWindow(QMainWindow):
         edit_menu.addActions([self.undo_action, self.redo_action])
         edit_menu.addSeparator()
         edit_menu.addActions([self.run_action, self.auto_action, self.pin_action])
+        edit_menu.addSeparator()
+        edit_menu.addAction(self._action("&Editor…", self.ask_editor))
 
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addAction(self.zoom_action)
@@ -235,6 +246,26 @@ class MainWindow(QMainWindow):
             self.bench.pin()
         except ValueError as exc:
             QMessageBox.warning(self, "Can't pin", str(exc))
+
+    def edit_code(self, path: Path, line: int = 1) -> None:
+        """Open a file in the user's editor."""
+        problem = editor.open_file(self.bench.prefs, path, line)
+        if problem:
+            QMessageBox.warning(self, "Can't open the editor", problem)
+
+    def ask_editor(self) -> None:
+        text, ok = QInputDialog.getText(
+            self,
+            "Editor",
+            "The command that opens your .cpp files. Leave it empty for VS Code.\n"
+            "Example: notepad++ -n{line} {file}",
+            text=str(self.bench.prefs.value("editor", "") or ""),
+        )
+        if ok:
+            self.bench.prefs.setValue("editor", text.strip())
+
+    def _show_count(self, count: int) -> None:
+        self.docks["messages"].setWindowTitle(f"Messages ({count})" if count else "Messages")
 
     # ---- files ---------------------------------------------------------------------------
 

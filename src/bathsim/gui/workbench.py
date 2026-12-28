@@ -5,12 +5,15 @@ Panels read from here and send their changes here. They don't know each other.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 
 from bathsim import api
+from bathsim.gui.filewatch import FileWatch
+from bathsim.gui.messages import messages_of
 from bathsim.gui.ranges import RangeStore
 from bathsim.gui.traces import Trace, trace_of
 
@@ -73,6 +76,9 @@ class Workbench(QObject):
     pins_changed = Signal()
     #: ``status`` has a new text.
     status_changed = Signal()
+    #: The controller file was saved, but it doesn't compile.
+    compile_failed = Signal()
+    _compiled = Signal(object)
     _event = Signal(object)
     _ready = Signal(object, int)
 
@@ -85,6 +91,9 @@ class Workbench(QObject):
         self.run: Run | None = None
         self.pins: dict[str, Pin] = {}
         self.current_visible = True
+        #: Problems of the scenario as of the last ``scenario_changed``. Unlike asking the
+        #: session, reading this never waits for the compiler.
+        self.issues: list[api.Issue] = []
         self.status = ""
         self.status_is_bad = False
         starter = api.Scenario.from_dict(STARTER)
@@ -96,6 +105,10 @@ class Workbench(QObject):
         self._soon.timeout.connect(self._scenario_settled)
         self._event.connect(self._handle)
         self._ready.connect(self._show)
+        self._compiling: threading.Thread | None = None
+        self._compiled.connect(self._use_new_controller)
+        self.watch = FileWatch(self)
+        self.watch.changed.connect(self._controller_saved)
         self.session.on_change(self._from_session)
 
     # ---- files ---------------------------------------------------------------------------
@@ -177,11 +190,72 @@ class Workbench(QObject):
             self.session.run_async()
         except api.ValidationError as exc:
             self.session.cancel()  # a run in progress no longer fits what the window shows
-            self._say(exc.issues[0].message.splitlines()[0], bad=True)
+            first = messages_of(exc.issues, self.session.scenario.controller_path())[0]
+            where = f"{first.where}: " if first.file is not None else ""
+            self._say(where + first.text.splitlines()[0], bad=True)
 
     def close(self) -> None:
+        self.watch.stop()
+        if self._compiling is not None:
+            self._compiling.join(10)
         self.session.cancel()
         self.session.wait(5)
+
+    # ---- the controller file -------------------------------------------------------------
+
+    def copy_controller(self, path: Path) -> None:
+        """Copy the current built-in controller to a file, and use the copy with the same values."""
+        spec = self.session.scenario.controller
+        own = {e.name: e.obj for e in api.list_controllers()}[spec.name].Params().to_dict()
+        prefix = "controller.params."
+        now = {
+            s.path.removeprefix(prefix): s.value
+            for s in self.session.settings
+            if s.path.startswith(prefix)
+        }
+        api.copy_controller(spec.name, path)
+        found = api.load_controller_file(path)
+        self.session.begin_edit()
+        self.session.choose_controller(found.name, path)
+        # Saved values belong to the built-in one, so everything they changed is written out.
+        changed = {prefix + k: v for k, v in now.items() if v != own[k]}
+        self.session.set_values(changed)
+        self.session.end_edit()
+
+    def _controller_saved(self) -> None:
+        """Compile in the background, so that the window stays usable."""
+        path = self.session.scenario.controller_path()
+        if path is None:
+            return
+        self._say(f"Compiling {path.name}")
+
+        def work() -> None:
+            try:
+                found = api.load_controller_file(path)
+            except ValueError:
+                found = None  # the scenario's problems say why
+            self._compiled.emit((path, found))
+
+        self._compiling = threading.Thread(target=work, name="compile", daemon=True)
+        self._compiling.start()
+
+    def _use_new_controller(self, loaded: tuple[Path, type | None]) -> None:
+        path, found = loaded
+        scn = self.session.scenario
+        if path != scn.controller_path():
+            return  # another controller was chosen in the meantime
+        if found is not None:
+            # What the new version no longer has would only be in the way.
+            have = found.Params().to_dict()
+            gone = [name for name in scn.controller.params if name not in have]
+            edits = {f"controller.params.{name}": None for name in gone}
+            if found.name != scn.controller.name:
+                edits["controller.name"] = found.name
+            if edits:
+                self.session.set_values(edits)
+        self.session.reload_controller()
+        if found is None:
+            self.compile_failed.emit()
 
     # ---- pinned runs ---------------------------------------------------------------------
 
@@ -245,6 +319,9 @@ class Workbench(QObject):
             self._say("Stopped")
 
     def _scenario_settled(self) -> None:
+        path = self.session.scenario.controller_path()
+        self.watch.watch(api.controller_files(path) if path else ())
+        self.issues = self.session.issues
         self.scenario_changed.emit()
         if self._auto or self.run is None:
             self.start()

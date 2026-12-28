@@ -39,6 +39,10 @@ class CompileError(ValueError):
     """The C++ file has mistakes, or there is nothing to compile it with."""
 
 
+class NoCompilerError(CompileError):
+    """There is nothing to compile it with. That can change without the file changing."""
+
+
 def flags() -> tuple[str, ...]:
     """The compiler options in effect."""
     checked = os.environ.get("BATHSIM_CHECKED") == "1"
@@ -99,7 +103,12 @@ def cache_dir() -> Path:
 
 
 def source_text(path: Path) -> str:
-    """The file and every file it includes with ``#include "..."``, one after another."""
+    """The file and every file it includes, one after another."""
+    return "\0".join(source_files(path).values())
+
+
+def source_files(path: Path) -> dict[Path, str]:
+    """The file and every file it includes with ``#include "..."``, with their text."""
     seen: dict[Path, str] = {}
 
     def add(file: Path) -> None:
@@ -111,20 +120,20 @@ def source_text(path: Path) -> str:
             add(file.parent / name)
 
     add(path)
-    return "\0".join(seen.values())
+    return seen
 
 
 def _compiler() -> str:
     if WINDOWS:
         cl = msvc.find()
         if cl is None:
-            raise CompileError(msvc.INSTALL_HINT)
+            raise NoCompilerError(msvc.INSTALL_HINT)
         return str(cl)
     for name in (os.environ.get("CXX"), "g++"):
         found = shutil.which(name) if name else None
         if found:
             return found
-    raise CompileError("no C++ compiler found. Install one with: sudo apt install g++")
+    raise NoCompilerError("no C++ compiler found. Install one with: sudo apt install g++")
 
 
 def _messages(done: subprocess.CompletedProcess[str]) -> str:

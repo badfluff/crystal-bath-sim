@@ -19,7 +19,7 @@ from typing import overload
 
 import bathsim.controllers  # noqa: F401  (registers built-in controllers)
 import bathsim.profiles  # noqa: F401  (registers built-in setpoints and rooms)
-from bathsim.controllers.loader import load_controller_file
+from bathsim.controllers.loader import controller_files, copy_controller, load_controller_file
 from bathsim.controllers.replay import ControllerReplay, replay_controller
 from bathsim.core.closedloop import SimResult, SimulationCancelled, run_closed_loop
 from bathsim.core.controller import ControlContext, Controller
@@ -160,7 +160,9 @@ __all__ = [
     "ValidationError",
     "compare",
     "compute_metrics",
+    "controller_files",
     "cooling_rate",
+    "copy_controller",
     "default_param_set",
     "describe",
     "find_param_set",

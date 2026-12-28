@@ -8,7 +8,7 @@ Controllers are written in C++, in one `.cpp` file each. The same file is writte
 uv run --extra plot bathsim run configs/scenarios/my_pi.toml
 ```
 
-To make your own:
+In the window (`bathsim gui`), *Make a copy to edit…* does the first two steps, and every save runs it again. To make your own by hand:
 
 1. Copy [`controllers/my_pi.cpp`](../controllers/my_pi.cpp). Change the class, and the name in the last line.
 2. Copy `configs/scenarios/my_pi.toml` and point it at your controller:
