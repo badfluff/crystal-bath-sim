@@ -8,7 +8,7 @@ import numpy as np
 
 from bathsim import api
 
-#: The heat-up is left out of the automatic scaling until the bath is this close to its target.
+#: The heat-up ends when the bath stays this close to its target.
 NEAR_C = 0.25
 #: Window for the cooling rate. The main score uses the same one.
 RATE_WINDOW_MIN = 10.0
@@ -16,11 +16,11 @@ RATE_WINDOW_MIN = 10.0
 
 @dataclass(frozen=True)
 class Line:
-    """One curve: times in hours, values, and which points the automatic scaling looks at."""
+    """One curve: times in hours, values, and which points come after the heat-up."""
 
     t_h: np.ndarray
     y: np.ndarray
-    matters: np.ndarray
+    after_heat_up: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -42,9 +42,6 @@ def trace_of(result: api.SimResult) -> Trace:
     t = result.t
     error = result["T_probe"] - result["setpoint"]
     near = close_to_target(t, error, result.phases)
-    steady_rate = near & ~during(t, result.phases, "step")
-    if not steady_rate.any():
-        steady_rate = near
     mid, rate = api.cooling_rate(t, result["T_probe"], RATE_WINDOW_MIN)
     # A short run gets a shorter window, or the duty's quick changes would be averaged away.
     window = min(RATE_WINDOW_MIN, t[-1] / 60 / 100)
@@ -53,13 +50,13 @@ def trace_of(result: api.SimResult) -> Trace:
     return Trace(
         end_h=float(h[-1]),
         lines={
-            "temperature": Line(h, result["T_probe"], np.ones(len(t), bool)),
+            "temperature": Line(h, result["T_probe"], near),
             "error": Line(h, error, near),
-            "rate": Line(mid / 3600, rate, at_times(t, steady_rate, mid)),
-            "duty": Line(h, duty, near & np.isfinite(duty)),
+            "rate": Line(mid / 3600, rate, at_times(t, near, mid)),
+            "duty": Line(h, duty, near),
         },
         targets={
-            "temperature": _always(h, result["setpoint"]),
+            "temperature": Line(h, result["setpoint"], near),
             "rate": _target_rate(result),
         },
         phases=result.phases,
@@ -83,7 +80,7 @@ def trace_of_replay(run: api.Trajectory, log: api.MeasuredRun) -> Trace:
 def _measured(
     t: np.ndarray, T: np.ndarray, target: np.ndarray | None, duty: np.ndarray | None
 ) -> Trace:
-    """A log is short and mostly heat-up, so the scaling looks at all of it."""
+    """Nothing says where the heat-up of a log ends, so all of it counts."""
     h = t / 3600
     nothing = _always(np.zeros(0), np.zeros(0))
     lines = {"temperature": _always(h, T), "error": nothing, "duty": nothing}
@@ -102,24 +99,25 @@ def _measured(
 
 
 def close_to_target(t: np.ndarray, error: np.ndarray, phases: tuple[api.Phase, ...]) -> np.ndarray:
-    """False while the bath is still on its way after a step or at the start."""
+    """False while the bath is still on its way after a step or at the start.
+
+    That includes swings around the target. If they never end, only the way up to the target counts.
+    """
     near = np.ones(len(t), bool)
     for i, phase in enumerate(phases):
         if i > 0 and phase.kind != "step":
             continue
         inside = np.flatnonzero((t >= phase.t_start_s) & (t < phase.t_end_s))
-        arrived = np.flatnonzero(np.abs(error[inside]) <= NEAR_C)
-        near[inside[: arrived[0]] if len(arrived) else inside] = False
+        close = np.abs(error[inside]) <= NEAR_C
+        if not close.any():
+            end = len(close)
+        elif close[-1]:
+            far = np.flatnonzero(~close)
+            end = far[-1] + 1 if len(far) else 0
+        else:
+            end = np.argmax(close)
+        near[inside[:end]] = False
     return near
-
-
-def during(t: np.ndarray, phases: tuple[api.Phase, ...], kind: str) -> np.ndarray:
-    """Which times fall in phases of a kind."""
-    out = np.zeros(len(t), bool)
-    for p in phases:
-        if p.kind == kind:
-            out |= (t >= p.t_start_s) & (t < p.t_end_s)
-    return out
 
 
 def at_times(t: np.ndarray, flags: np.ndarray, when: np.ndarray) -> np.ndarray:

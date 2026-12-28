@@ -1,11 +1,13 @@
 """What the plots draw, without a window."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from helpers import ROOT
 
 from bathsim import api
-from bathsim.gui.traces import averaged, trace_of
+from bathsim.gui.traces import averaged, close_to_target, trace_of
 
 
 @pytest.fixture(scope="module")
@@ -26,12 +28,24 @@ def test_the_target_rate_is_a_staircase(recipe):
         assert np.interp(middle, line.t_h, line.y) == pytest.approx(rate)
 
 
-def test_the_error_scale_skips_the_heat_up_only(recipe):
+def test_the_heat_up_ends_when_the_bath_is_close_to_its_target(recipe):
     result, trace = recipe
     line = trace.lines["error"]
-    first = np.flatnonzero(line.matters)[0]
-    assert abs(line.y[first]) <= 0.25 < abs(line.y[first - 1])
-    assert not line.matters[:first].any()
+    first = np.flatnonzero(line.after_heat_up)[0]
+    step = line.t_h < result.phases[0].t_end_s / 3600
+    assert (np.abs(line.y[step][first:]) <= 0.25).all() and abs(line.y[first - 1]) > 0.25
+    assert not line.after_heat_up[:first].any() and line.after_heat_up[first:].all()
+
+
+def test_the_heat_up_includes_swings_unless_they_never_end():
+    t = np.arange(8.0)
+    phases = (SimpleNamespace(kind="step", t_start_s=0, t_end_s=8),)
+    swings = np.array([-9, 0.2, 3, 0.1, -1, 0.2, 0, 0.1])
+    assert list(close_to_target(t, swings, phases)) == [False] * 5 + [True] * 3
+    swings[-1] = 1
+    assert list(close_to_target(t, swings, phases)) == [False] + [True] * 7
+    assert close_to_target(t, 0 * t, phases).all()
+    assert not close_to_target(t, 0 * t + 9, phases).any()
 
 
 def test_a_run_too_short_for_a_rate_still_has_a_trace():

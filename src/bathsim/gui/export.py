@@ -9,7 +9,7 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication
 
-from bathsim.gui.plots import Curve, PlotKind, TimeAxis, TimePlot, color_of
+from bathsim.gui.plots import Curve, PlotKind, Scale, TimeAxis, TimePlot, color_of
 from bathsim.gui.theme import LIGHT
 
 WIDTH = 1100
@@ -22,9 +22,16 @@ LINE_WIDTH = 1.6
 
 
 def picture(
-    title: str, curves: Mapping[str, Curve], kinds: Sequence[PlotKind], axis: TimeAxis
+    title: str,
+    curves: Mapping[str, Curve],
+    kinds: Sequence[PlotKind],
+    axis: TimeAxis,
+    scales: Mapping[str, Scale],
 ) -> QPixmap:
-    """The given plots below each other, over the time range of ``axis``, with a legend."""
+    """The given plots below each other, over the time range of ``axis``, with a legend.
+
+    ``scales`` has the vertical scale of each plot by its key.
+    """
     own_axis = TimeAxis()  # the window's cursor stays out of it
     own_axis.set_end(axis.end_h)
     own_axis.set_range(*axis.range)
@@ -61,6 +68,7 @@ def picture(
         plot = TimePlot(kind, own_axis, LIGHT, LINE_WIDTH)
         plot.resize(WIDTH, height)
         plot.view.resize(WIDTH, height)
+        plot.set_scale(scales[kind.key])
         plot.set_curves(curves)
         plot.grab()  # lays the plot out, which it only does when it is drawn
         plot.fit_height()
