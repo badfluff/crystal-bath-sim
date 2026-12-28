@@ -18,6 +18,7 @@ Everything a [scenario](scenarios.md) can set is on the left, in sections that f
 - **Type any allowed value** in the box. The slider's range grows if needed. A value that isn't allowed turns red, and nothing runs until it is fixed.
 - **A dot** marks what differs from the saved file.
 - **Changing the shape of the target,** or another block, keeps what it can of the old one.
+- **A recipe** is a table with one row per segment. Gray numbers are worked out, such as how long a ramp takes. The ⋯ menu inserts, moves and removes segments. The first one must be a step.
 - **Run on every change** can be switched off for slow runs. F5 then runs.
 
 Saving writes the file anew, which removes its comments. The window asks first.
@@ -32,6 +33,7 @@ Saving writes the file anew, which removes its comments. The window asks first.
 | Heater duty | Averaged over 10 min, or over 1% of a run shorter than 17 h |
 
 - **Scroll** to zoom in time and **drag** to move. **Double-click** or press Home to see the whole run. All plots move together.
+- **Click a segment** in the bar above the temperature to zoom to it. Click it again to see everything.
 - **Point** at a time to read every plot there.
 - **The height fits itself** to what is in view. It leaves out the heat-up, until the bath is first within 0.25 °C of its target, because that would flatten everything after it. Zoom into the heat-up to see it.
 
@@ -52,8 +54,9 @@ The code is in `src/bathsim/gui/` and uses only `bathsim.api`.
 | `workbench.py` | Holds the open file and its [`Session`](session.md), and tells the panels about changes |
 | `window.py` | Panels, menus, layout |
 | `settings_panel.py`, `widgets.py`, `ranges.py` | The settings and their sliders, made from `Session.settings` |
+| `recipe_table.py`, `segments.py` | The recipe table, and the list operations behind it |
 | `edits.py` | Changes that involve several values, such as another kind of target |
-| `plots.py`, `traces.py` | The plots, and the numbers they draw |
+| `plots.py`, `segment_bar.py`, `traces.py` | The plots, the bar above them, and the numbers they draw |
 | `theme.py` | Colors |
 
 Panels only talk to the workbench, never to each other. Runs, scores and curves are worked out on the session's background thread, so the window doesn't freeze.
