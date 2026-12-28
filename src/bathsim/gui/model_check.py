@@ -119,7 +119,10 @@ class ModelCheck(QObject):
         def work() -> None:
             def tell(name: str, outcome: api.SimResult | Exception) -> None:
                 good = isinstance(outcome, api.SimResult)
-                self._done.emit(number, name, run_of(outcome) if good else _reason(outcome))
+                if good:
+                    run = run_of(outcome)
+                    run.scores = outcome.metrics()
+                self._done.emit(number, name, run if good else _reason(outcome))
 
             try:
                 api.check_models(scenario, others, on_done=tell, cancel=stop.is_set)

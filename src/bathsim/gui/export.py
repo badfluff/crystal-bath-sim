@@ -17,6 +17,8 @@ HEIGHTS = {"temperature": 260}
 OTHER_HEIGHT = 190
 #: Pixels in the file for each pixel here, so that it stays sharp in a document.
 SCALE = 2
+#: Thicker than in the window, where that would be too slow.
+LINE_WIDTH = 1.6
 
 
 def picture(
@@ -56,7 +58,7 @@ def picture(
     y = top
     for kind, height in zip(kinds, heights, strict=True):
         write(write(14, y + 3, kind.title, LIGHT.text, bold), y + 3, kind.unit, LIGHT.dim, normal)
-        plot = TimePlot(kind, own_axis, LIGHT)
+        plot = TimePlot(kind, own_axis, LIGHT, LINE_WIDTH)
         plot.resize(WIDTH, height)
         plot.view.resize(WIDTH, height)
         plot.set_curves(curves)

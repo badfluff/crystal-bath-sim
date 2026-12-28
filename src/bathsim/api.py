@@ -57,6 +57,7 @@ from bathsim.core.registry import (
     RegistryEntry,
 )
 from bathsim.core.scenario import (
+    PreparedRun,
     Scenario,
     load_scenario,
     save_scenario,
@@ -154,6 +155,7 @@ __all__ = [
     "ParamSet",
     "Phase",
     "PiecewiseConstant",
+    "PreparedRun",
     "Scenario",
     "Session",
     "Setting",

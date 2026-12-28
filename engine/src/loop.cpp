@@ -1,6 +1,7 @@
 #include "loop.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <deque>
@@ -11,8 +12,10 @@ namespace bathsim {
 namespace {
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
-// How many events pass between calls of `check`.
-constexpr long kCheckEvery = 2000;
+// `check` may call Python, which then has to wait for its other threads. So the run looks at the
+// clock now and then, and only calls `check` after this much real time.
+constexpr long kEventsPerLook = 2000;
+constexpr std::chrono::milliseconds kCheckEvery{20};
 
 [[noreturn]] void fail_bad_duty(const std::string& controller, double raw, double t) {
     char text[80];
@@ -79,14 +82,23 @@ RunOutput run_loop(const RunInput& in, Controller& controller, const Check& chec
     long k_sample = 0, k_decide = 0;
     std::size_t k_record = 0;
     double t_decide = origin;
+    // Only a sample and a recording look at the bath. A finished reading and a decision don't, and
+    // a change of power is a step boundary of its own, so neither needs a solver step. Euler still
+    // stops at every event, because its error depends on the length of its steps.
+    const bool stop_at_every_event = in.solver.kind == SolverKind::euler;
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point next_check = Clock::now();
     for (long n_events = 0; k_record < in.record_t_s.size(); ++n_events) {
-        if (n_events % kCheckEvery == 0) check(plant.time());
+        if (n_events % kEventsPerLook == 0 && Clock::now() >= next_check) {
+            check(plant.time());
+            next_check = Clock::now() + kCheckEvery;
+        }
         const double t_sample = sensor.sample_time(k_sample);
         const double t_ready = converting.empty() ? kInf : converting.front().t_ready;
         const double t_record = in.record_t_s[k_record];
         const double t = std::min({t_sample, t_ready, t_decide, t_record});
-        plant.advance_to(t);
         const double now = t + kTol;
+        if (stop_at_every_event || t_sample <= now || t_record <= now) plant.advance_to(t);
         if (t_sample <= now) {
             converting.push_back(sensor.read(k_sample, plant.T_probe()));
             ++k_sample;

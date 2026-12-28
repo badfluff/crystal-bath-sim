@@ -15,6 +15,9 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from bathsim.gui.theme import Theme
 from bathsim.gui.traces import Line, Trace
 
+#: Pixels. Qt fills the outline of anything wider, which takes about 20 times as long.
+LINE_WIDTH = 1
+
 
 @dataclass(frozen=True)
 class PlotKind:
@@ -152,8 +155,11 @@ class _TimeView(pg.ViewBox):
 class TimePlot(QWidget):
     """One plot. Its :attr:`header` reads the curves at the cursor, for the panel's title bar."""
 
-    def __init__(self, kind: PlotKind, axis: TimeAxis, theme: Theme) -> None:
+    def __init__(
+        self, kind: PlotKind, axis: TimeAxis, theme: Theme, line_width: float = LINE_WIDTH
+    ) -> None:
         super().__init__()
+        self._line_width = line_width
         self.kind = kind
         self._axis = axis
         self._theme = theme
@@ -260,6 +266,8 @@ class TimePlot(QWidget):
         margin = 0.06 * (y1 - y0) + spare
         bottom = 0.0 if self.kind.key == "duty" else y0 - margin
         self.view.setYRange(bottom, y1 + margin, padding=0)
+        # pyqtgraph moves the curves only while it draws, which makes Qt draw a second time.
+        self.view.scene().prepareForPaint()
 
     def set_theme(self, theme: Theme) -> None:
         self._theme = theme
@@ -271,7 +279,7 @@ class TimePlot(QWidget):
         self.view.showGrid(x=False, y=True, alpha=0.25)
         self._zero.setPen(pg.mkPen(theme.grid))
         self._cursor.setPen(pg.mkPen(theme.dim))
-        self._target.setPen(pg.mkPen(theme.dim, width=1.5, style=Qt.PenStyle.DashLine))
+        self._target.setPen(pg.mkPen(theme.dim, width=self._line_width, style=Qt.PenStyle.DashLine))
         for key, curve in self._curves.items():
             self._items[key].setPen(self._pen(curve))
         self._color_shades()
@@ -282,7 +290,7 @@ class TimePlot(QWidget):
             shade.setBrush(QColor(self._theme.shade))
 
     def _pen(self, curve: Curve):
-        return pg.mkPen(color_of(self._theme, curve.color), width=1.6)
+        return pg.mkPen(color_of(self._theme, curve.color), width=self._line_width)
 
     # ---- time and cursor -----------------------------------------------------------------
 

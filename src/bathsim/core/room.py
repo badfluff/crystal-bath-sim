@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
@@ -51,5 +52,21 @@ class Room(ABC):
 
     def signal(self, t_end: float) -> PiecewiseConstant:
         """The room as the run loop needs it: steps that take the value at their middle."""
-        starts = np.arange(0.0, t_end, STEP_S)
-        return PiecewiseConstant(starts, [Env(self.value(t + STEP_S / 2)) for t in starts.tolist()])
+        return _signal(self, t_end)
+
+    def _identity(self) -> tuple:
+        """Everything the temperature depends on. Rooms where this is equal are equal."""
+        return type(self), self.p
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Room) and self._identity() == other._identity()
+
+    def __hash__(self) -> int:
+        return hash(self._identity())
+
+
+@lru_cache(maxsize=8)
+def _signal(room: Room, t_end: float) -> PiecewiseConstant:
+    """Kept, because most changes to a scenario leave its room alone."""
+    starts = np.arange(0.0, t_end, STEP_S)
+    return PiecewiseConstant(starts, [Env(room.value(t + STEP_S / 2)) for t in starts.tolist()])

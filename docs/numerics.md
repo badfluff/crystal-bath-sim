@@ -8,6 +8,8 @@ Every continuous model is a system of ordinary differential equations `dx/dt = f
 
 Explicit solvers assume `f` is smooth across a step. A heater switching on halfway through a step breaks that assumption and silently costs accuracy (a fourth-order method degrades to first order at the jump). So the engine builds a list of **segment boundaries**: every input change, every *delayed* input change (`t_change + θ`), every environment change and every record time. Within one segment, `u` and `env` are constant, and the solver integrates a perfectly smooth problem.
 
+The sensor's samples are boundaries too, because they need the temperature at that moment. A finished reading and a controller decision are not: they only use what was measured before. Skipping them saves about 30 % of the time and changes RK4's result by less than 1e-9 °C. Euler still stops at them, because its error depends on the length of its steps.
+
 Values for a segment are looked up at its **midpoint**. Breakpoints such as `t + θ` are computed in floating point; looking up exactly at a boundary could land a hair on the wrong side and use the previous value. The midpoint is always safely inside.
 
 ## The solvers

@@ -13,7 +13,7 @@ Without a file, it opens the last one you used. On Linux and WSL, Qt may also ne
 
 Everything a [scenario](scenarios.md) can set is on the left, in sections that fold. Point at a value to read what it does.
 
-- **Drag a slider** and the plots follow. One drag is one undo step (Ctrl+Z).
+- **Drag a slider** and the plots follow. One drag is one undo step (Ctrl+Z). The scores wait until you pause. Until then the tables show the old ones in gray.
 - **Click a value's name** to set its slider's lowest value, highest value and step. To start with, a slider goes up to ten times the present value, as long as that is allowed. The window remembers your ranges for each controller, model and so on.
 - **Type any allowed value** in the box. The slider's range grows if needed. A value that isn't allowed turns red, and nothing runs until it is fixed.
 - **A dot** marks what differs from the saved file.
@@ -78,4 +78,11 @@ The code is in `src/bathsim/gui/` and uses only `bathsim.api`.
 | `plots.py`, `segment_bar.py`, `traces.py` | The plots, the bar above them, and the numbers they draw |
 | `theme.py` | Colors |
 
-Panels only talk to the workbench, never to each other. Runs, scores and curves are worked out on the session's background thread, so the window doesn't freeze.
+Panels only talk to the workbench, never to each other. Runs, curves and scores are worked out on background threads, so the window doesn't freeze.
+
+**From a slider to the screen,** a change to the 3-day recipe takes about 0.15 s (cloud Linux machine). Four things keep it that short:
+
+- The window checks each change once. While a run is going it only collects changes, because just the newest is run next.
+- Scores take about as long as the run. They start when nothing has changed for 0.1 s.
+- Curves are 1 pixel wide. Qt draws wider ones about 20 times slower. Exported pictures have thicker lines.
+- Python lets only one thread at a time run Python code. So the less the background threads do in Python, the smoother the window.

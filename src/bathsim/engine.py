@@ -17,6 +17,7 @@ from typing import Any, ClassVar
 import numpy as np
 
 from bathsim.core.issues import Issue
+from bathsim.core.lazy import LazyArrays
 from bathsim.core.model import Env
 from bathsim.core.params import ParamsBase, option, param
 from bathsim.core.registry import ACTUATORS, MODELS, SENSORS, SOLVERS, Registry
@@ -217,8 +218,8 @@ class PlantSetup:
 class PlantRecord:
     """States and outputs, with one entry per recording time."""
 
-    states: dict[str, np.ndarray]
-    outputs: dict[str, np.ndarray]
+    states: Mapping[str, np.ndarray]
+    outputs: Mapping[str, np.ndarray]
     u_applied_W: np.ndarray
     T_room: np.ndarray
 
@@ -227,8 +228,8 @@ class PlantRecord:
 class LoopRecord(PlantRecord):
     """Adds arrays with one entry per decision, reading, and change of heater power."""
 
-    decisions: dict[str, np.ndarray]
-    readings: dict[str, np.ndarray]
+    decisions: Mapping[str, np.ndarray]
+    readings: Mapping[str, np.ndarray]
     power_t: np.ndarray
     power_W: np.ndarray
 
@@ -275,8 +276,8 @@ def closed_loop(
     names = ["t", "setpoint", "measured", "duty", "duty_raw", *library.telemetry_names]
     return LoopRecord(
         **_plant_record(setup.model, raw),
-        decisions=dict(zip(names, _columns(raw["decisions"]), strict=True)),
-        readings=dict(zip(("t_sample", "t_ready", "T_C"), _columns(raw["readings"]), strict=True)),
+        decisions=LazyArrays.columns(names, raw["decisions"]),
+        readings=LazyArrays.columns(("t_sample", "t_ready", "T_C"), raw["readings"]),
         power_t=power_t,
         power_W=power_W,
     )
@@ -302,8 +303,8 @@ def _env(e: Env) -> tuple[float, bool]:
 def _plant_record(model: Model, raw: Mapping[str, np.ndarray]) -> dict[str, Any]:
     u_applied, T_room = _columns(raw["applied"])
     return {
-        "states": dict(zip(model.state_names, _columns(raw["states"]), strict=True)),
-        "outputs": dict(zip(model.output_names, _columns(raw["outputs"]), strict=True)),
+        "states": LazyArrays.columns(model.state_names, raw["states"]),
+        "outputs": LazyArrays.columns(model.output_names, raw["outputs"]),
         "u_applied_W": u_applied,
         "T_room": T_room,
     }

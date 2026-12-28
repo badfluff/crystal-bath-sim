@@ -61,5 +61,8 @@ class PointsRoom(Room):
         curve, issues = read_curve(spec, base_dir, _MIN_C, _MAX_C)
         return (None if curve is None or errors(issues) else cls(curve)), issues
 
+    def _identity(self):
+        return type(self), self.curve
+
     def value(self, t):
         return self._table.value(t)

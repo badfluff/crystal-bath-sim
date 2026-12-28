@@ -133,7 +133,7 @@ def test_cancel_and_progress():
         return len(calls) > 3
 
     with pytest.raises(api.SimulationCancelled, match="cancelled at t = "):
-        run(t_end=1e5, cancel=cancel)
+        run(t_end=2e7, record_dt=600, cancel=cancel)  # asked every 20 ms of real time
     seen = []
     run(t_end=1e6, record_dt=60, progress=seen.append)
     assert seen == sorted(seen) and seen[0] == 0 and seen[-1] == 1 and len(seen) > 2

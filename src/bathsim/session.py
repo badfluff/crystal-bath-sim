@@ -21,9 +21,11 @@ from typing import Any, Literal
 from bathsim.core.closedloop import SimResult, SimulationCancelled
 from bathsim.core.issues import Issue, ValidationError
 from bathsim.core.scenario import (
+    Checked,
     PreparedRun,
     Scenario,
     block_key,
+    check,
     path_from,
     prepare,
     save_scenario,
@@ -305,8 +307,15 @@ class Session:
                 self._state.notify_all()
         return result
 
-    def run_async(self) -> None:
+    def check(self) -> Checked:
+        """:attr:`issues` and the run that :meth:`run_async` can start, with a single check."""
+        return check(self._scenario)
+
+    def run_async(self, prepared: PreparedRun | None = None) -> None:
         """Run the current scenario in the background and return at once.
+
+        ``prepared`` saves checking the scenario again, if :meth:`check` was called just before.
+        A controller file that was saved in between is not noticed.
 
         If a run is already going, the newest scenario waits, replacing any that waited before.
         The run in progress may finish if it takes less than ``grace_s``, and is dropped
@@ -315,7 +324,11 @@ class Session:
         Raises:
             ValidationError: If the scenario has errors. A run in progress is left alone.
         """
-        job = _Job(prepare(self._scenario), in_background=True)
+        if prepared is None:
+            prepared = prepare(self._scenario)
+        elif prepared.scenario is not self._scenario:
+            raise ValueError("this run was prepared for another scenario")
+        job = _Job(prepared, in_background=True)
         with self._state:
             self._waiting = job
             if self._thread is None:

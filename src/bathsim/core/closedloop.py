@@ -9,8 +9,9 @@ from __future__ import annotations
 import csv
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,6 +19,7 @@ import numpy as np
 
 from bathsim import engine
 from bathsim.core.controller import Controller
+from bathsim.core.lazy import LazyArrays
 from bathsim.core.metrics import MetricOptions, Metrics, compute_metrics
 from bathsim.core.model import Env, InitialConditions, resolve_initial
 from bathsim.core.openloop import TOL, as_signal, build, build_model, record_times
@@ -46,7 +48,8 @@ class SimResult:
         signals: Arrays aligned with ``t``: model outputs and states, ``setpoint``,
             ``measured`` (newest reading), ``duty``, ``duty_raw`` (before limiting to 0..1),
             ``u_cmd_W``, ``u_applied_W`` (after the model's delay), ``T_room``, and the
-            controller's telemetry. Values that don't exist yet are NaN.
+            controller's telemetry. Values that don't exist yet are NaN. Each array here, in
+            ``decisions`` and in ``readings`` is made when it is first used.
         decisions: One entry per controller call: ``t``, ``setpoint``, ``measured``, ``duty``,
             ``duty_raw`` and telemetry.
         readings: One entry per finished reading: ``t_sample``, ``t_ready``, ``T_C``.
@@ -57,9 +60,9 @@ class SimResult:
     """
 
     t: np.ndarray
-    signals: dict[str, np.ndarray]
-    decisions: dict[str, np.ndarray]
-    readings: dict[str, np.ndarray]
+    signals: Mapping[str, np.ndarray]
+    decisions: Mapping[str, np.ndarray]
+    readings: Mapping[str, np.ndarray]
     target: PieceTable
     phases: tuple[Phase, ...]
     meta: dict[str, Any] = field(default_factory=dict)
@@ -207,19 +210,30 @@ def _checker(
 
 def _signals(
     t: np.ndarray, r: engine.LoopRecord, target: PieceTable, duty_before: float
-) -> dict[str, np.ndarray]:
+) -> LazyArrays:
     """Everything the engine recorded, at the recording times."""
-    signals = r.outputs | {k: v for k, v in r.states.items() if k not in r.outputs}
-    signals["setpoint"] = target.values(t)
-    signals["measured"] = _held(t, r.readings["t_ready"], r.readings["T_C"])
-    for name, values in r.decisions.items():
+    makers = _makers(r.outputs)
+    makers |= {k: v for k, v in _makers(r.states).items() if k not in makers}
+    makers["setpoint"] = lambda: target.values(t)
+    makers["measured"] = lambda: _held(t, r.readings["t_ready"], r.readings["T_C"])
+    for name in r.decisions:
         if name not in ("t", "setpoint", "measured"):
             before = duty_before if name in ("duty", "duty_raw") else math.nan
-            signals[name] = _held(t, r.decisions["t"], values, before)
-    signals["u_cmd_W"] = _held(t, r.power_t, r.power_W)
-    signals["u_applied_W"] = r.u_applied_W
-    signals["T_room"] = r.T_room
-    return signals
+            makers[name] = partial(_held_decision, t, r.decisions, name, before)
+    makers["u_cmd_W"] = lambda: _held(t, r.power_t, r.power_W)
+    makers["u_applied_W"] = lambda: r.u_applied_W
+    makers["T_room"] = lambda: r.T_room
+    return LazyArrays(makers)
+
+
+def _makers(arrays: Mapping[str, np.ndarray]) -> dict[str, Callable[[], np.ndarray]]:
+    return {name: partial(arrays.__getitem__, name) for name in arrays}
+
+
+def _held_decision(
+    t: np.ndarray, decisions: Mapping[str, np.ndarray], name: str, before: float
+) -> np.ndarray:
+    return _held(t, decisions["t"], decisions[name], before)
 
 
 def _constant(value: Any) -> PieceTable:

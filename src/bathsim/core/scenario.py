@@ -403,6 +403,26 @@ class PreparedRun:
         return result
 
 
+@dataclass(frozen=True)
+class Checked:
+    """A scenario after its check: every problem, and the run if there are no errors."""
+
+    issues: list[Issue]
+    run: PreparedRun | None
+
+
+def check(scenario: Scenario) -> Checked:
+    """:func:`validate` and :func:`prepare` in one go, for half the work."""
+    from bathsim.controllers.loader import loaded_source
+
+    kwargs, issues = _resolve(scenario)
+    if errors(issues):
+        return Checked(issues, None)
+    path = scenario.controller_path()
+    source = None if path is None else loaded_source(path)
+    return Checked(issues, PreparedRun(scenario, kwargs, source))
+
+
 def prepare(scenario: Scenario) -> PreparedRun:
     """Do everything :func:`simulate` does before the simulation itself.
 
@@ -411,13 +431,10 @@ def prepare(scenario: Scenario) -> PreparedRun:
     Raises:
         ValidationError: Listing every problem, if :func:`validate` finds errors.
     """
-    from bathsim.controllers.loader import loaded_source
-
-    kwargs, issues = _resolve(scenario)
-    if errors(issues):
-        raise ValidationError(errors(issues), "scenario")
-    path = scenario.controller_path()
-    return PreparedRun(scenario, kwargs, None if path is None else loaded_source(path))
+    checked = check(scenario)
+    if checked.run is None:
+        raise ValidationError(errors(checked.issues), "scenario")
+    return checked.run
 
 
 def _resolve(scn: Scenario) -> tuple[dict[str, Any], list[Issue]]:

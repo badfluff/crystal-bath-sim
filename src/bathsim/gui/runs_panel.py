@@ -83,7 +83,12 @@ class RunsPanel(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.table)
-        for signal in (bench.run_changed, bench.pins_changed, themes.changed):
+        for signal in (
+            bench.run_changed,
+            bench.scores_changed,
+            bench.pins_changed,
+            themes.changed,
+        ):
             signal.connect(self.refresh)
         self.refresh()
 
@@ -96,8 +101,8 @@ class RunsPanel(QWidget):
     def refresh(self) -> None:
         runs = self.runs()
         # The current run decides on the columns. Without one, they stay as they were.
-        if self.bench.run is not None:
-            self.columns = columns_for(self.bench.run.scores)
+        if self.bench.scores is not None:
+            self.columns = columns_for(self.bench.scores)
         shape = (tuple(name for name, *_ in runs), tuple(self.columns))
         self.table.blockSignals(True)
         if shape != self._shape:
@@ -163,15 +168,17 @@ class RunsPanel(QWidget):
         self.window().pin()
 
     def _fill(self, runs) -> None:
-        t, current = self.table, self.bench.run
-        dim = QColor(self.themes.theme.dim)
+        t, current, now = self.table, self.bench.run, self.bench.scores
+        old = self.bench.scores_are_old
+        dim, normal = QColor(self.themes.theme.dim), QColor(self.themes.theme.text)
         table: list[list[float]] = []
         for row, (name, color, visible, run) in enumerate(runs):
             item = t.item(row, NAME)
             item.setText("Current" if name is None else name)
             item.setIcon(swatch(color_of(self.themes.theme, color)))
             item.setCheckState(Qt.CheckState.Checked if visible else Qt.CheckState.Unchecked)
-            same = run is not None and (current is None or comparable(run.scores, current.scores))
+            scores = now if name is None else run.scores
+            same = scores is not None and (now is None or comparable(scores, now))
             differs = (
                 ""
                 if name is None or current is None or run is None
@@ -179,15 +186,18 @@ class RunsPanel(QWidget):
             )
             t.item(row, SETTINGS).setText(differs)
             t.item(row, SETTINGS).setForeground(dim)
-            table.append([c.value(run.scores) if same else float("nan") for c in self.columns])
-            tip = "" if same else "This run has other segments than the current one"
+            table.append([c.value(scores) if same else float("nan") for c in self.columns])
+            tip = (
+                "" if same or scores is None else "This run has other segments than the current one"
+            )
             for i in range(len(self.columns)):
                 t.item(row, FIRST_SCORE + i).setToolTip(tip)
         for i, column in enumerate(self.columns):
             values = [row[i] for row in table]
-            winners = best(values)
+            winners = set() if old else best(values)
             for row, value in enumerate(values):
                 cell = t.item(row, FIRST_SCORE + i)
+                cell.setForeground(dim if old and row == 0 else normal)
                 cell.setText(api.format_score(column.metric, value))
                 set_bold(cell, row in winners)
 
