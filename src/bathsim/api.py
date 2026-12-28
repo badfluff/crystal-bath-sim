@@ -69,6 +69,7 @@ from bathsim.core.settings import Setting, describe_scenario
 from bathsim.core.signals import PiecewiseConstant
 from bathsim.data.logs import MeasuredRun, load_log
 from bathsim.engine import Model
+from bathsim.modelcheck import check_models, on_model
 from bathsim.session import Event, Session
 
 
@@ -158,6 +159,7 @@ __all__ = [
     "SimulationCancelled",
     "Trajectory",
     "ValidationError",
+    "check_models",
     "compare",
     "compute_metrics",
     "controller_files",
@@ -180,6 +182,7 @@ __all__ = [
     "load_param_set",
     "load_scenario",
     "make_model",
+    "on_model",
     "replay_controller",
     "run_closed_loop",
     "run_open_loop",

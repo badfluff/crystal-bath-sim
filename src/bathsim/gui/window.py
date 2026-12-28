@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
 
 from bathsim.gui import editor
 from bathsim.gui.messages_panel import MessagesPanel
+from bathsim.gui.model_check import ModelCheck
+from bathsim.gui.model_check_panel import ModelCheckPanel
 from bathsim.gui.plots import KINDS, Curve, TimeAxis, TimePlot
 from bathsim.gui.runs_panel import RunsPanel
 from bathsim.gui.scores_panel import ScoresPanel
@@ -32,10 +34,10 @@ from bathsim.gui.theme import MODES, ThemeSwitch
 from bathsim.gui.workbench import Workbench
 
 #: Raise this when panels are added or renamed, so that older saved layouts are ignored.
-LAYOUT_VERSION = 4
+LAYOUT_VERSION = 5
 
 #: The panels below the plots, as tabs.
-BELOW = ("runs", "scores", "messages")
+BELOW = ("runs", "scores", "check", "messages")
 
 Area = Qt.DockWidgetArea
 
@@ -100,6 +102,14 @@ class MainWindow(QMainWindow):
         self._add_panel("runs", "Runs", self.runs, Area.BottomDockWidgetArea)
         self.scores = ScoresPanel(bench, themes)
         self._add_panel("scores", "All scores", self.scores, Area.BottomDockWidgetArea)
+        self.check = ModelCheck(bench, len(themes.theme.curves))
+        self._add_panel(
+            "check", "Model check", ModelCheckPanel(self.check, themes), Area.BottomDockWidgetArea
+        )
+        self.check.changed.connect(self._show_curves)
+        # A tab behind another counts as visible to Qt, except for this signal.
+        self.docks["check"].visibilityChanged.connect(self.check.watch)
+        self.docks["scores"].visibilityChanged.connect(self.scores.set_on_screen)
         self.messages = MessagesPanel(bench, themes)
         self._add_panel("messages", "Messages", self.messages, Area.BottomDockWidgetArea)
         self.messages.counted.connect(self._show_count)
@@ -151,7 +161,7 @@ class MainWindow(QMainWindow):
         for dock in below[1:]:
             self.tabifyDockWidget(below[0], dock)
         below[0].raise_()
-        self.resizeDocks([*stack, below[0]], [210, 150, 150, 130, 190], Qt.Orientation.Vertical)
+        self.resizeDocks([*stack, below[0]], [190, 135, 135, 115, 255], Qt.Orientation.Vertical)
         self.resizeDocks([self.docks["settings"], stack[0]], [380, 980], Qt.Orientation.Horizontal)
 
     def reset_layout(self) -> None:
@@ -345,6 +355,7 @@ class MainWindow(QMainWindow):
             return
         self.bench.prefs.setValue("geometry", self.saveGeometry())
         self.bench.prefs.setValue("layout", self.saveState(LAYOUT_VERSION))
+        self.check.close()
         self.bench.close()
         super().closeEvent(event)
 
@@ -365,6 +376,11 @@ class MainWindow(QMainWindow):
         """What the plots should show, with the current run first."""
         bench = self.bench
         out = {}
+        if self.check.watched and self.check.rows:
+            for row in self.check.rows:
+                if row.run is not None and row.visible and row.color is not None:
+                    out[f"model {row.name}"] = Curve(row.name, row.color, row.run.trace)
+            return out
         if bench.run is not None and bench.current_visible:
             out["current"] = Curve("Current", 0, bench.run.trace)
         for name, pin in bench.pins.items():
