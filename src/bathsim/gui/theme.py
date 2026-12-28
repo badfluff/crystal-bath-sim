@@ -93,6 +93,10 @@ class ThemeSwitch(QObject):
         app.styleHints().colorSchemeChanged.connect(self._system_changed)
         self.set_mode(self.mode)
 
+    def disconnect_from_app(self) -> None:
+        """Stop following the system, when the window is gone but the application goes on."""
+        self._app.styleHints().colorSchemeChanged.disconnect(self._system_changed)
+
     def set_mode(self, mode: str) -> None:
         """``"light"``, ``"dark"``, or ``"system"`` to follow the computer's setting."""
         self.mode = mode
@@ -150,7 +154,18 @@ def style_sheet(t: Theme) -> str:
         }}
         QToolButton[plain="true"] {{ color: {t.dim}; border: none; padding: 1px 4px; }}
         QToolButton[plain="true"]:hover {{ color: {t.text}; background: {t.line}; }}
+        QPushButton[name="true"] {{ border: none; text-align: left; padding: 2px 0;
+            background: transparent; }}
+        QPushButton[name="true"]:hover {{ color: {t.accent}; }}
+        QToolButton[heading="true"] {{ border: none; font-weight: 600; padding: 3px 0; }}
+        QWidget[paper="true"] {{ background: {t.base}; }}
+        QFrame[rule="true"] {{ color: {t.grid}; max-height: 1px; border: none;
+            background: {t.window}; }}
         QLabel[dim="true"] {{ color: {t.dim}; }}
         QLabel[bad="true"] {{ color: {t.error}; }}
+        QLineEdit {{ border: 1px solid {t.line}; border-radius: 3px; padding: 2px 4px;
+            background: {t.base}; }}
+        QLineEdit:focus {{ border-color: {t.accent}; }}
+        RangePopup {{ border: 1px solid {t.line}; }}
         QLineEdit[bad="true"] {{ border: 1px solid {t.error}; color: {t.error}; }}
     """

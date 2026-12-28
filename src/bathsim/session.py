@@ -33,7 +33,8 @@ from bathsim.core.settings import Setting, describe_scenario
 
 _log = logging.getLogger(__name__)
 
-#: A background run that is newer than this (seconds) may finish even if a newer scenario waits.
+#: Default of ``Session(grace_s=...)``: a background run that is newer than this (seconds) may
+#: finish even if a newer scenario waits.
 GRACE_S = 0.25
 #: How many steps back ``undo`` can go.
 MAX_UNDO = 500
@@ -75,8 +76,9 @@ class _Job:
 class Session:
     """The current scenario, its results, and its history."""
 
-    def __init__(self, scenario: Scenario) -> None:
+    def __init__(self, scenario: Scenario, grace_s: float = GRACE_S) -> None:
         self._scenario = scenario
+        self._grace_s = grace_s
         self._undo: list[Scenario] = []
         self._redo: list[Scenario] = []
         self._edit_start: Scenario | None = None
@@ -307,7 +309,7 @@ class Session:
         """Run the current scenario in the background and return at once.
 
         If a run is already going, the newest scenario waits, replacing any that waited before.
-        The run in progress may finish if it takes less than :data:`GRACE_S`, and is dropped
+        The run in progress may finish if it takes less than ``grace_s``, and is dropped
         after that.
 
         Raises:
@@ -388,7 +390,7 @@ class Session:
         if job.stopped:
             return True
         overtaken = job.in_background and self._waiting is not None
-        return overtaken and time.perf_counter() - job.started > GRACE_S
+        return overtaken and time.perf_counter() - job.started > self._grace_s
 
     # ---- notifications -------------------------------------------------------------------
 
