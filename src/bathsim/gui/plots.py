@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import bisect
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
 from bathsim.gui.theme import Theme
 from bathsim.gui.traces import Line, Trace
@@ -29,16 +29,28 @@ class PlotKind:
     digits: int
     #: The automatic scaling never zooms in further than this.
     least_span: float
-    #: Always keep zero in view.
-    zero: bool = False
+    #: The checkbox in the title bar, if it has one, and the values it keeps in view.
+    option: str = ""
+    option_values: tuple[float, ...] = ()
 
 
 KINDS = (
     PlotKind("temperature", "Temperature", "°C", 2, 1.0),
-    PlotKind("error", "Error", "°C, bath minus target", 3, 0.1, zero=True),
+    PlotKind("error", "Error", "°C, bath minus target", 3, 0.1, "Keep zero in view", (0.0,)),
     PlotKind("rate", "Cooling rate", "°C/h, over 10 min", 3, 0.2),
-    PlotKind("duty", "Heater duty", "%", 1, 5.0, zero=True),
+    PlotKind("duty", "Heater duty", "%", 1, 5.0, "0 to 100 %", (0.0, 100.0)),
 )
+
+
+@dataclass(frozen=True)
+class Scale:
+    """How a plot chooses its vertical range. By default, it fits everything in view."""
+
+    ignore_heat_up: bool = False
+    #: Whether the plot's own checkbox is ticked. See :attr:`PlotKind.option`.
+    option: bool = False
+    #: Lowest and highest value, set with the mouse. Everything else is ignored then.
+    by_hand: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -122,8 +134,27 @@ class HoursAxis(pg.AxisItem):
         return [f"{v:.10g} h" for v in np.round(values, 6)]
 
 
+class _ValueAxis(pg.AxisItem):
+    """The vertical axis. pyqtgraph hands its wheel and drag events to the plot area."""
+
+    double_clicked = Signal()
+
+    def __init__(self) -> None:
+        super().__init__("left")
+        self.enableAutoSIPrefix(False)
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setToolTip("Scroll to zoom, drag to move, double-click to fit the curves")
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        self.double_clicked.emit()
+        event.accept()
+
+
 class _TimeView(pg.ViewBox):
-    """A plot area where the mouse moves through time. The height always fits the curves."""
+    """A plot area where the mouse moves through time, or over the vertical axis, through values."""
+
+    #: The lowest and highest value the user wants to see.
+    height_wanted = Signal(float, float)
 
     def __init__(self, axis: TimeAxis) -> None:
         super().__init__(enableMenu=False)
@@ -132,6 +163,12 @@ class _TimeView(pg.ViewBox):
 
     def wheelEvent(self, event, axis=None) -> None:
         factor = 0.999 ** event.delta()
+        if axis == 1:
+            at = self.mapSceneToView(event.scenePos()).y()
+            lo, hi = self.viewRange()[1]
+            self.height_wanted.emit(at - (at - lo) * factor, at + (hi - at) * factor)
+            event.accept()
+            return
         at = self.mapSceneToView(event.scenePos()).x()
         lo, hi = self._axis.range
         self._axis.set_range(at - (at - lo) * factor, at + (hi - at) * factor)
@@ -142,6 +179,11 @@ class _TimeView(pg.ViewBox):
             event.ignore()
             return
         event.accept()
+        if axis == 1:
+            at, before = (self.mapSceneToView(p) for p in (event.scenePos(), event.lastScenePos()))
+            lo, hi = self.viewRange()[1]
+            self.height_wanted.emit(lo + before.y() - at.y(), hi + before.y() - at.y())
+            return
         moved = self.mapToView(event.lastPos()).x() - self.mapToView(event.pos()).x()
         lo, hi = self._axis.range
         moved = min(max(moved, -lo), self._axis.end_h - hi)  # stop at the ends, don't squeeze
@@ -153,13 +195,20 @@ class _TimeView(pg.ViewBox):
 
 
 class TimePlot(QWidget):
-    """One plot. Its :attr:`header` reads the curves at the cursor, for the panel's title bar."""
+    """One plot. Its :attr:`bar` is for the panel's title bar.
+
+    The bar has the plot's checkbox, the values at the cursor, and a button that undoes a height
+    set by hand.
+    """
+
+    scale_changed = Signal(object)
 
     def __init__(
         self, kind: PlotKind, axis: TimeAxis, theme: Theme, line_width: float = LINE_WIDTH
     ) -> None:
         super().__init__()
         self._line_width = line_width
+        self.scale = Scale()
         self.kind = kind
         self._axis = axis
         self._theme = theme
@@ -173,7 +222,24 @@ class TimePlot(QWidget):
         self.header.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.header.setMinimumWidth(1)  # a long line must not keep the panel from shrinking
 
-        self.view = pg.PlotWidget(viewBox=_TimeView(axis), axisItems={"bottom": HoursAxis()})
+        self.option = QCheckBox(kind.option)
+        self.option.setVisible(bool(kind.option))
+        self.option.toggled.connect(lambda on: self._change(option=on, by_hand=None))
+        self.fit_button = QToolButton(text="Fit", toolTip="Fit the height to the curves again")
+        self.fit_button.setProperty("plain", True)
+        self.fit_button.clicked.connect(lambda: self._change(by_hand=None))
+        self.fit_button.hide()
+        self.bar = QWidget()
+        row = QHBoxLayout(self.bar)
+        row.setContentsMargins(6, 0, 0, 0)
+        row.addWidget(self.option)
+        row.addWidget(self.header, 1)
+        row.addWidget(self.fit_button)
+
+        box, values = _TimeView(axis), _ValueAxis()
+        box.height_wanted.connect(self._set_by_hand)
+        values.double_clicked.connect(lambda: self._change(by_hand=None))
+        self.view = pg.PlotWidget(viewBox=box, axisItems={"bottom": HoursAxis(), "left": values})
         item = self.view.getPlotItem()
         item.hideButtons()
         # Lowest and highest value per pixel: looks the same as every point, and draws much faster.
@@ -181,7 +247,6 @@ class TimePlot(QWidget):
         item.setDownsampling(auto=True, mode="peak")
         item.setClipToView(True)
         item.getAxis("left").setWidth(56)  # the same everywhere, so stacked plots line up
-        item.getAxis("left").enableAutoSIPrefix(False)
         item.layout.setContentsMargins(0, 4, 14, 2)
         self.view.setMinimumHeight(50)
         self._target = pg.PlotDataItem()
@@ -248,26 +313,59 @@ class TimePlot(QWidget):
             self.view.addItem(shade, ignoreBounds=True)
         self._color_shades()
 
-    def fit_height(self) -> None:
-        """Scale to the curves in view, without the heat-up if there is anything else to see."""
-        lo, hi = self._axis.range
-        lines = [c.trace.lines[self.kind.key] for c in self._curves.values()]
-        ranges = [r for r in (_extent(line, lo, hi, True) for line in lines) if r]
-        ranges = ranges or [r for r in (_extent(line, lo, hi, False) for line in lines) if r]
-        if not ranges:
+    def set_scale(self, scale: Scale) -> None:
+        if scale == self.scale:
             return
-        if self.kind.key == "temperature":
-            targets = (c.trace.targets.get("temperature") for c in self._curves.values())
-            ranges += [r for r in (_extent(t, lo, hi, False) for t in targets if t) if r]
-        y0, y1 = min(r[0] for r in ranges), max(r[1] for r in ranges)
-        if self.kind.zero:
-            y0, y1 = min(y0, 0.0), max(y1, 0.0)
-        spare = max(self.kind.least_span - (y1 - y0), 0.0) / 2
-        margin = 0.06 * (y1 - y0) + spare
-        bottom = 0.0 if self.kind.key == "duty" else y0 - margin
-        self.view.setYRange(bottom, y1 + margin, padding=0)
+        self.scale = scale
+        self.option.blockSignals(True)
+        self.option.setChecked(scale.option)
+        self.option.blockSignals(False)
+        self.fit_button.setVisible(scale.by_hand is not None)
+        self.fit_height()
+        self.scale_changed.emit(scale)
+
+    def _change(self, **what) -> None:
+        self.set_scale(replace(self.scale, **what))
+
+    def _set_by_hand(self, lo: float, hi: float) -> None:
+        if 1e-3 * self.kind.least_span <= hi - lo <= 1e5:
+            self._change(by_hand=(lo, hi))
+
+    def set_time_labels(self, on: bool) -> None:
+        """Plots below each other need the labels only once."""
+        axis = self.view.getPlotItem().getAxis("bottom")
+        if axis.isVisible() != on:
+            (axis.show if on else axis.hide)()  # setVisible would leave its space empty
+
+    def fit_height(self) -> None:
+        """Set the vertical range. The rule is the same for every plot, see :class:`Scale`."""
+        wanted = self.scale.by_hand or self._fitting()
+        if wanted is None:
+            return
+        self.view.setYRange(*wanted, padding=0)
         # pyqtgraph moves the curves only while it draws, which makes Qt draw a second time.
         self.view.scene().prepareForPaint()
+
+    def _fitting(self) -> tuple[float, float] | None:
+        """Every curve and target in view, with a small margin."""
+        key = self.kind.key
+        # The target is only drawn for the first curve.
+        lines = [c.trace.lines[key] for c in self._curves.values()]
+        lines += [
+            c.trace.targets[key] for c in list(self._curves.values())[:1] if key in c.trace.targets
+        ]
+        ranges = self._extents(lines, self.scale.ignore_heat_up) or self._extents(lines, False)
+        if not ranges:
+            return None
+        always = self.kind.option_values if self.scale.option else ()
+        lo = min(*(r[0] for r in ranges), *always, np.inf)
+        hi = max(*(r[1] for r in ranges), *always, -np.inf)
+        margin = 0.06 * (hi - lo) + max(self.kind.least_span - (hi - lo), 0.0) / 2
+        return lo - margin, hi + margin
+
+    def _extents(self, lines: list[Line], ignore_heat_up: bool) -> list[tuple[float, float]]:
+        found = (_extent(line, *self._axis.range, ignore_heat_up) for line in lines)
+        return [r for r in found if r]
 
     def set_theme(self, theme: Theme) -> None:
         self._theme = theme
@@ -357,9 +455,16 @@ def value_at(line: Line, t_h: float, step: bool = False) -> float:
     return float(line.y[i] + part * (line.y[i + 1] - line.y[i]))
 
 
-def _extent(line: Line, lo: float, hi: float, only_what_matters: bool):
+def _extent(line: Line, lo: float, hi: float, ignore_heat_up: bool) -> tuple[float, float] | None:
+    """Lowest and highest value between two times."""
     use = (line.t_h >= lo) & (line.t_h <= hi) & np.isfinite(line.y)
-    if only_what_matters:
-        use &= line.matters
+    if ignore_heat_up:
+        use &= line.after_heat_up
     y = line.y[use]
+    # Also where the line enters and leaves the view. A target may have no points in between.
+    for t in (lo, hi):
+        i = bisect.bisect_right(line.t_h, t) - 1
+        if i >= 0 and (line.after_heat_up[i] or not ignore_heat_up):
+            y = np.append(y, value_at(line, t))
+    y = y[np.isfinite(y)]
     return (float(y.min()), float(y.max())) if len(y) else None

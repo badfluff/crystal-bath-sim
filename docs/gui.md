@@ -49,11 +49,22 @@ Saving writes the file anew, which removes its comments. The window asks first.
 - **Scroll** to zoom in time and **drag** to move. **Double-click** or press Home to see the whole run. All plots move together.
 - **Click a segment** in the bar above the temperature to zoom to it. Click it again to see everything.
 - **Point** at a time to read every plot there.
-- **The height fits itself** to what is in view. It leaves out the heat-up, until the bath is first within 0.25 °C of its target, because that would flatten everything after it. Zoom into the heat-up to see it.
+- **The height** follows one rule in every plot: it fits all curves and targets in view, with a small margin.
+- **Scroll over the numbers on the left** to zoom in height, and **drag** them to move up or down. The plot then keeps your height until you double-click the numbers or press *Fit* in its title.
+
+Three checkboxes change the rule. The window remembers them.
+
+| Checkbox | Where | Does |
+|---|---|---|
+| Ignore heat-up | Toolbar, View menu | Fits every plot to what comes after the heat-up, to show the small errors there. The heat-up ends when the bath stays within 0.25 °C of its target, so an overshoot is part of it. If nothing else is in view, it counts after all. |
+| Keep zero in view | Error | Always includes 0 °C |
+| 0 to 100 % | Heater duty | Always includes the full range of the heater |
 
 ## Panels
 
 Every panel can be dragged to another place, onto another panel to make tabs, or out of the window. The ❐ button, or a double-click on the title, detaches a panel and puts it back. **View** lists all panels, and has **Reset layout**. The window remembers your layout.
+
+**For taller plots,** drag the edge below them down to the tabs, or press ▾ in a lower panel's title. A click on ▴ or on another tab opens the panels again. A larger window gives all its extra room to the plots. Of plots below each other, only the lowest shows the time.
 
 On WSL, a detached panel may refuse to be dragged back into the window. Use its ❐ button.
 

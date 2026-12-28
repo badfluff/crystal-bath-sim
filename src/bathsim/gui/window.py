@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtCore import QByteArray, QEvent, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
     QDockWidget,
     QFileDialog,
     QHBoxLayout,
@@ -16,6 +19,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QSizePolicy,
+    QTabBar,
     QTabWidget,
     QToolBar,
     QToolButton,
@@ -26,7 +30,7 @@ from bathsim.gui import editor, export
 from bathsim.gui.messages_panel import MessagesPanel
 from bathsim.gui.model_check import ModelCheck
 from bathsim.gui.model_check_panel import ModelCheckPanel
-from bathsim.gui.plots import KINDS, Curve, TimeAxis, TimePlot
+from bathsim.gui.plots import KINDS, Curve, Scale, TimeAxis, TimePlot
 from bathsim.gui.real_log import RealLog
 from bathsim.gui.real_log_panel import RealLogPanel
 from bathsim.gui.runs_panel import RunsPanel
@@ -37,12 +41,23 @@ from bathsim.gui.theme import MODES, ThemeSwitch
 from bathsim.gui.workbench import Workbench
 
 #: Raise this when panels are added or renamed, so that older saved layouts are ignored.
-LAYOUT_VERSION = 6
+LAYOUT_VERSION = 7
 
 #: The panels below the plots, as tabs.
 BELOW = ("runs", "scores", "check", "log", "messages")
 
+#: The height of those panels when a new user sees them.
+BELOW_HEIGHT = 230
+SETTINGS_WIDTH = 380
+#: In proportion. The lowest one also has the time labels.
+PLOT_HEIGHTS = {"temperature": 190, "error": 140, "rate": 140, "duty": 160}
+#: A panel with less content than this opens to its earlier height, not to this one.
+MIN_OPEN_HEIGHT = 40
+
 Area = Qt.DockWidgetArea
+#: All panels start in one dock area. In a window without a central widget, Qt lets the edge between
+#: two areas move in one direction only.
+AREA = Area.LeftDockWidgetArea
 
 
 class PanelTitle(QWidget):
@@ -69,6 +84,7 @@ class PanelTitle(QWidget):
             row.addStretch(1)
         else:
             row.addWidget(extra, 1)
+        self.buttons = row
         for sign, tip, slot in (
             ("❐", "Detach, or put back", lambda: dock.setFloating(not dock.isFloating())),
             ("✕", "Close (the View menu brings it back)", dock.close),
@@ -79,18 +95,53 @@ class PanelTitle(QWidget):
             row.addWidget(button)
 
 
+class FoldButton(QToolButton):
+    """Folds a docked panel down to its title and tabs, and opens it again.
+
+    Folded only means that nothing is left of the panel's content, so dragging its edge works too.
+    """
+
+    def __init__(self, dock: QDockWidget) -> None:
+        super().__init__(dock)
+        self._dock = dock
+        self.setProperty("plain", True)
+        dock.widget().installEventFilter(self)
+        dock.topLevelChanged.connect(lambda floating: self.setVisible(not floating))
+        self._show_state()
+
+    @property
+    def folded(self) -> bool:
+        return not self._dock.isFloating() and self._dock.widget().height() <= 4
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.Resize:
+            self._show_state()
+        return super().eventFilter(watched, event)
+
+    def _show_state(self) -> None:
+        self.setText("▴" if self.folded else "▾")
+        self.setToolTip("Open" if self.folded else "Fold away, for taller plots")
+
+
 class MainWindow(QMainWindow):
     def __init__(self, bench: Workbench, themes: ThemeSwitch) -> None:
         super().__init__()
         self.bench = bench
         self.themes = themes
         self.docks: dict[str, QDockWidget] = {}
+        #: The window's size when the panels were last placed, and what they should keep.
+        self._sized: QSize | None = None
+        self._below_height = BELOW_HEIGHT
+        self._open_height = BELOW_HEIGHT
+        self._settings_width = SETTINGS_WIDTH
+        self._plot_heights = dict(PLOT_HEIGHTS)
+        self._size_timer = QTimer(self, singleShot=True)
+        self._size_timer.timeout.connect(self._remember_sizes)
         self.setDockNestingEnabled(True)
         self.setTabPosition(Area.AllDockWidgetAreas, QTabWidget.TabPosition.North)
-        self.setCorner(Qt.Corner.BottomLeftCorner, Area.LeftDockWidgetArea)
 
         self.settings = SettingsPanel(bench)
-        self._add_panel("settings", "Settings", self.settings, Area.LeftDockWidgetArea)
+        self._add_panel("settings", "Settings", self.settings, AREA)
         self.axis = TimeAxis()
         self.plots = {k.key: TimePlot(k, self.axis, themes.theme) for k in KINDS}
         top = self.plots["temperature"]
@@ -98,34 +149,37 @@ class MainWindow(QMainWindow):
         top.layout().insertWidget(0, self.segments)
         for kind in KINDS:
             plot = self.plots[kind.key]
-            self._add_panel(
-                kind.key, kind.title, plot, Area.RightDockWidgetArea, kind.unit, plot.header
-            )
+            self._add_panel(kind.key, kind.title, plot, AREA, kind.unit, plot.bar)
+        self.docks["settings"].installEventFilter(self)
+        self._label_timer = QTimer(self, interval=0, singleShot=True)
+        self._label_timer.timeout.connect(self._place_time_labels)
+        for kind in KINDS:
+            self.docks[kind.key].installEventFilter(self)
         self.runs = RunsPanel(bench, themes)
-        self._add_panel("runs", "Runs", self.runs, Area.BottomDockWidgetArea)
+        self._add_panel("runs", "Runs", self.runs, AREA)
         self.scores = ScoresPanel(bench, themes)
-        self._add_panel("scores", "All scores", self.scores, Area.BottomDockWidgetArea)
+        self._add_panel("scores", "All scores", self.scores, AREA)
         self.check = ModelCheck(bench, len(themes.theme.curves))
-        self._add_panel(
-            "check", "Model check", ModelCheckPanel(self.check, themes), Area.BottomDockWidgetArea
-        )
+        self._add_panel("check", "Model check", ModelCheckPanel(self.check, themes), AREA)
         self.check.changed.connect(self._show_curves)
         self.log = RealLog(bench)
         log_panel = RealLogPanel(self.log, themes)
         log_panel.asked_for_file.connect(self.ask_log)
-        self._add_panel("log", "Real log", log_panel, Area.BottomDockWidgetArea)
+        self._add_panel("log", "Real log", log_panel, AREA)
         self.log.changed.connect(self._show_curves)
         # A tab behind another counts as visible to Qt, except for this signal.
         self.docks["check"].visibilityChanged.connect(self.check.watch)
         self.docks["log"].visibilityChanged.connect(self.log.watch)
         self.docks["scores"].visibilityChanged.connect(self.scores.set_on_screen)
         self.messages = MessagesPanel(bench, themes)
-        self._add_panel("messages", "Messages", self.messages, Area.BottomDockWidgetArea)
+        self._add_panel("messages", "Messages", self.messages, AREA)
         self.messages.counted.connect(self._show_count)
         self.messages.asked_for.connect(self.edit_code)
         self.settings.open_code.connect(self.edit_code)
-        bench.compile_failed.connect(self.docks["messages"].raise_)
+        bench.compile_failed.connect(lambda: self.show_panel("messages"))
         self.segments.chosen.connect(self.scores.set_segment)
+        self.folds = {key: self._make_foldable(self.docks[key]) for key in BELOW}
+        self.tabifiedDockWidgetActivated.connect(lambda dock: self._unfold(dock.objectName()))
         self._make_actions()
         self.resize(1360, 900)
         self._arrange()
@@ -138,6 +192,7 @@ class MainWindow(QMainWindow):
         bench.status_changed.connect(self._show_status)
         themes.changed.connect(self._show_theme)
         self._show_file()
+        self._restore_scales()
         self._restore()
 
     # ---- panels --------------------------------------------------------------------------
@@ -158,23 +213,155 @@ class MainWindow(QMainWindow):
         self.addDockWidget(area, dock)
         self.docks[key] = dock
 
+    def _make_foldable(self, dock: QDockWidget) -> FoldButton:
+        # Without this, the tab that needs the most height would decide how low all of them go.
+        dock.widget().setMinimumHeight(1)
+        dock.installEventFilter(self)
+        button = FoldButton(dock)
+        button.clicked.connect(
+            lambda: self._unfold(dock.objectName()) if button.folded else self.fold()
+        )
+        title = dock.titleBarWidget().buttons
+        title.insertWidget(title.count() - 2, button)
+        return button
+
+    def fold(self) -> None:
+        """Leave only the title and tabs of the panels below the plots."""
+        self._set_below_height(1)
+
+    def _unfold(self, key: str) -> None:
+        if key in self.folds and self.folds[key].folded:
+            self._set_below_height(self._open_height)
+
+    def _in_front(self, keys) -> list[QDockWidget]:
+        """Those of the panels that are in the window and not behind another tab."""
+        docks = [self.docks[key] for key in keys]
+        return [
+            d
+            for d in docks
+            if d.isVisible() and not d.isFloating() and self.rect().intersects(d.geometry())
+        ]
+
+    def _set_below_height(self, height: int) -> None:
+        """Give the panels below the plots this height, and share the rest among the plots."""
+        below, plots = self._in_front(BELOW)[:1], self._in_front(self.plots)
+        if below:  # the user may have put panels side by side
+            at = below[0].geometry().center().x()
+            plots = [
+                p for p in plots if p.x() <= at <= p.geometry().right() and p.y() < below[0].y()
+            ]
+        if not below or not plots:
+            return
+        room = max(sum(p.height() for p in plots) + below[0].height() - height, len(plots))
+        shares = [self._plot_heights[p.objectName()] for p in plots]
+        heights = [round(share * room / sum(shares)) for share in shares]
+        # To Qt, the row of tabs is part of the height.
+        tabs = max((bar.height() for bar in self._tab_bars() if bar.isVisible()), default=0)
+        self.resizeDocks([*plots, *below], [*heights, height + tabs], Qt.Orientation.Vertical)
+
+    def _tab_bars(self) -> list[QTabBar]:
+        return self.findChildren(QTabBar, options=Qt.FindChildOption.FindDirectChildrenOnly)
+
+    def resizeEvent(self, event) -> None:
+        # Qt would give the new height to the panels below the plots, and width to the settings.
+        super().resizeEvent(event)
+        self._keep_sizes()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        QTimer.singleShot(0, self, self._keep_sizes)  # Qt has only placed the panels by then
+
+    def _keep_sizes(self) -> None:
+        """Leave the panels beside and below the plots as large as the user made them."""
+        if not self.isVisible():
+            return
+        self._set_below_height(self._below_height)
+        settings, plots = self._in_front(["settings"]), self._in_front(self.plots)[:1]
+        if settings and plots:
+            rest = max(settings[0].width() + plots[0].width() - self._settings_width, 1)
+            self.resizeDocks(
+                [*settings, *plots], [self._settings_width, rest], Qt.Orientation.Horizontal
+            )
+        self._sized = self.size()
+
+    def show_panel(self, key: str) -> None:
+        """Bring a panel to the front, even if it was closed or folded away."""
+        self.docks[key].show()
+        self.docks[key].raise_()
+        self._unfold(key)
+
+    def eventFilter(self, watched, event) -> bool:
+        kinds = (QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show, QEvent.Type.Hide)
+        if event.type() in kinds:
+            self._label_timer.start()
+        if event.type() == QEvent.Type.Resize and self.size() == self._sized:
+            self._size_timer.start(0)
+        return super().eventFilter(watched, event)
+
+    def _remember_sizes(self) -> None:
+        """The user moved the edge of a panel, or folded one."""
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self._size_timer.start(50)  # still moving it
+            return
+        if self.size() != self._sized:
+            return
+        for dock in self._in_front(["settings"]):
+            self._settings_width = dock.width()
+        # A pixel is just rounding, and would add up while a window is being resized.
+        below = self._in_front(BELOW)[:1]
+        if below and abs(below[0].height() - self._below_height) > 2:
+            self._below_height = below[0].height()
+            if below[0].widget().height() > MIN_OPEN_HEIGHT:
+                self._open_height = self._below_height
+            self._set_below_height(self._below_height)  # Qt only resized the plot next to it
+        else:
+            self._plot_heights |= {
+                dock.objectName(): dock.height() for dock in self._in_front(self.plots)
+            }
+
+    def _place_time_labels(self) -> None:
+        """Label the time under a plot, unless another plot right below it does."""
+        docked = {d.objectName(): d.geometry() for d in self._in_front(self.plots)}
+        for key, plot in self.plots.items():
+            box = docked.get(key)
+            covered = box is not None and any(
+                other.top() > box.bottom()
+                and other.left() == box.left()
+                and other.width() == box.width()
+                for other in docked.values()
+            )
+            plot.set_time_labels(not covered)
+
     def _arrange(self) -> None:
         """The layout a new user sees."""
         for dock in self.docks.values():
             dock.setFloating(False)
             dock.show()
         stack = [self.docks[k.key] for k in KINDS]
-        for above, below in zip(stack, stack[1:], strict=False):
-            self.splitDockWidget(above, below, Qt.Orientation.Vertical)
         below = [self.docks[k] for k in BELOW]
+        self.addDockWidget(AREA, self.docks["settings"])
+        self.splitDockWidget(self.docks["settings"], stack[0], Qt.Orientation.Horizontal)
+        column = [*stack, below[0]]
+        for upper, lower in zip(column, column[1:], strict=False):
+            self.splitDockWidget(upper, lower, Qt.Orientation.Vertical)
         for dock in below[1:]:
             self.tabifyDockWidget(below[0], dock)
         below[0].raise_()
-        self.resizeDocks([*stack, below[0]], [190, 135, 135, 115, 255], Qt.Orientation.Vertical)
-        self.resizeDocks([self.docks["settings"], stack[0]], [380, 980], Qt.Orientation.Horizontal)
+        self.resizeDocks(
+            [*stack, below[0]], [*PLOT_HEIGHTS.values(), BELOW_HEIGHT], Qt.Orientation.Vertical
+        )
+        self.resizeDocks(
+            [self.docks["settings"], stack[0]], [SETTINGS_WIDTH, 980], Qt.Orientation.Horizontal
+        )
 
     def reset_layout(self) -> None:
-        self.restoreState(self._default_layout, LAYOUT_VERSION)
+        self._load_layout(self._default_layout)
+
+    def _load_layout(self, layout: QByteArray) -> bool:
+        # Qt makes new tab bars for a layout and leaves the old ones on the screen.
+        for bar in self._tab_bars():
+            bar.hide()
+        return self.restoreState(layout, LAYOUT_VERSION)
 
     def _restore(self) -> None:
         prefs = self.bench.prefs
@@ -182,7 +369,27 @@ class MainWindow(QMainWindow):
         if isinstance(geometry, QByteArray):
             self.restoreGeometry(geometry)
         if isinstance(layout, QByteArray):
-            self.restoreState(layout, LAYOUT_VERSION)
+            if self._load_layout(layout):
+                self._below_height = prefs.value("below_height", BELOW_HEIGHT, type=int)
+                self._settings_width = prefs.value("settings_width", SETTINGS_WIDTH, type=int)
+                for key, height in PLOT_HEIGHTS.items():
+                    self._plot_heights[key] = prefs.value(f"plot_height/{key}", height, type=int)
+
+    # ---- vertical scales -----------------------------------------------------------------
+
+    def set_ignore_heat_up(self, on: bool) -> None:
+        """For all plots at once. Heights set by hand give way, or nothing would seem to happen."""
+        self.bench.prefs.setValue("ignore_heat_up", on)
+        for plot in self.plots.values():
+            plot.set_scale(replace(plot.scale, ignore_heat_up=on, by_hand=None))
+
+    def _restore_scales(self) -> None:
+        prefs = self.bench.prefs
+        for key, plot in self.plots.items():
+            name = f"scale_option/{key}"
+            plot.set_scale(Scale(option=prefs.value(name, False, type=bool)))
+            plot.option.toggled.connect(partial(prefs.setValue, name))
+        self.heat_up_action.setChecked(prefs.value("ignore_heat_up", False, type=bool))
 
     # ---- menus and toolbar ---------------------------------------------------------------
 
@@ -204,6 +411,11 @@ class MainWindow(QMainWindow):
         self.pin_action = self._action("&Pin run", self.pin, "Ctrl+P")
         self.run_action = self._action("&Run", self.bench.start, "F5")
         self.zoom_action = self._action("Show &whole run", self.axis.show_all, "Home")
+        self.heat_up_action = QAction("&Ignore heat-up", self, checkable=True)
+        self.heat_up_action.setToolTip(
+            "Fit the heights to what comes after the bath has settled within 0.25 °C of its target"
+        )
+        self.heat_up_action.toggled.connect(self.set_ignore_heat_up)
         quit_action = self._action("&Quit", self.close, QKeySequence.StandardKey.Quit)
 
         file_menu = self.menuBar().addMenu("&File")
@@ -231,7 +443,7 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self._action("&Editor…", self.ask_editor))
 
         view_menu = self.menuBar().addMenu("&View")
-        view_menu.addAction(self.zoom_action)
+        view_menu.addActions([self.zoom_action, self.heat_up_action])
         view_menu.addSeparator()
         for dock in self.docks.values():
             view_menu.addAction(dock.toggleViewAction())
@@ -257,6 +469,10 @@ class MainWindow(QMainWindow):
         bar.addActions([self.undo_action, self.redo_action])
         bar.addSeparator()
         bar.addActions([self.run_action, self.auto_action, self.pin_action, self.zoom_action])
+        box = QCheckBox("Ignore heat-up", toolTip=self.heat_up_action.toolTip())
+        box.toggled.connect(self.heat_up_action.setChecked)
+        self.heat_up_action.toggled.connect(box.setChecked)
+        bar.addWidget(box)
         gap = QWidget()
         gap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         bar.addWidget(gap)
@@ -352,8 +568,7 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Can't open this log", str(exc))
             return False
-        self.docks["log"].show()
-        self.docks["log"].raise_()
+        self.show_panel("log")
         return True
 
     def ask_export(self, title: str, ending: str, save) -> None:
@@ -371,9 +586,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, title, str(exc))
 
     def save_picture(self, path: Path) -> None:
-        """The plots that aren't closed, with the curves and time range they have now."""
+        """The plots that aren't closed, with the curves and ranges they have now."""
         kinds = [k for k in KINDS if not self.docks[k.key].isHidden()] or list(KINDS)
-        export.save_picture(path, self.bench.name, self.curves(), kinds, self.axis)
+        scales = {key: plot.scale for key, plot in self.plots.items()}
+        export.save_picture(path, self.bench.name, self.curves(), kinds, self.axis, scales)
 
     def save_data(self, path: Path) -> None:
         """Every signal of the current run."""
@@ -417,6 +633,10 @@ class MainWindow(QMainWindow):
             return
         self.bench.prefs.setValue("geometry", self.saveGeometry())
         self.bench.prefs.setValue("layout", self.saveState(LAYOUT_VERSION))
+        self.bench.prefs.setValue("below_height", self._below_height)
+        self.bench.prefs.setValue("settings_width", self._settings_width)
+        for key, height in self._plot_heights.items():
+            self.bench.prefs.setValue(f"plot_height/{key}", height)
         self.check.close()
         self.bench.close()
         super().closeEvent(event)

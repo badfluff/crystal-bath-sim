@@ -70,14 +70,6 @@ def test_the_time_range_stays_inside_the_run(window):
     assert axis.range == (0, 0.5)
 
 
-def test_the_height_leaves_out_the_heat_up_unless_that_is_all_there_is(window):
-    plot = window.plots["error"]
-    low, _ = plot.view.viewRange()[1]
-    assert low > -1  # the bath starts 10 °C too cold
-    window.axis.set_range(0, 0.05)
-    assert plot.view.viewRange()[1][0] < -5
-
-
 def test_the_layout_is_remembered_and_can_be_reset(app, window, prefs, scenario_file):
     window.docks["duty"].close()
     window.docks["error"].setFloating(True)
