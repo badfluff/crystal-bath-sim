@@ -51,7 +51,7 @@ Saving writes the file anew, which removes its comments. The window asks first.
 - **Scroll** to zoom in time. **Drag with the right button,** or with Shift, to move through time. Dragging the time labels does the same. All plots move together.
 - **Double-click** to see the whole run, with that plot's height fitted again. Home only shows the whole run.
 - **Click a segment** in the bar above the temperature to zoom to it. Click it again to see everything.
-- **Point** at a time to read every plot there.
+- **Point** at a time to read every plot there. Each plot has its own time labels.
 - **The height** follows one rule in every plot: it fits all curves and targets in view, with a small margin.
 - **Scroll over the numbers on the left** to zoom in height, and **drag** them to move up or down. The plot then keeps your height until you double-click the numbers or press *Fit* in its title.
 
@@ -67,7 +67,7 @@ Three checkboxes change the rule. The window remembers them.
 
 Every panel can be dragged to another place, onto another panel to make tabs, or out of the window. The ❐ button, or a double-click on the title, detaches a panel and puts it back. **View** lists all panels, and has **Reset layout**. The window remembers your layout.
 
-**For taller plots,** drag the edge below them down to the tabs, or press ▾ in a lower panel's title. A click on ▴ or on another tab opens the panels again. A larger window gives all its extra room to the plots. Of plots below each other, only the lowest shows the time.
+**For taller plots,** drag the edge below them down to the tabs, or press ▾ in a lower panel's title. A click on ▴ or on another tab opens the panels again. A larger window gives all its extra room to the plots.
 
 On WSL, a detached panel may refuse to be dragged back into the window. Use its ❐ button.
 
