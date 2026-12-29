@@ -125,21 +125,11 @@ def test_checkboxes_are_remembered(app, window, prefs):
 # ---- room --------------------------------------------------------------------------------
 
 
-def labelled(window):
-    QTest.qWait(20)
-    return {
-        key
-        for key, plot in window.plots.items()
-        if plot.view.getPlotItem().getAxis("bottom").isVisible()
-    }
-
-
-def test_only_the_lowest_plot_of_a_stack_labels_the_time(window):
-    until(lambda: labelled(window) == {"duty"})
-    window.docks["duty"].close()
-    until(lambda: labelled(window) >= {"rate"} and "error" not in labelled(window))
+def test_every_plot_labels_the_time(window):
     window.docks["error"].setFloating(True)
-    until(lambda: labelled(window) >= {"rate", "error"} and "temperature" not in labelled(window))
+    QTest.qWait(20)
+    for key, plot in window.plots.items():
+        assert plot.view.getPlotItem().getAxis("bottom").isVisible(), key
 
 
 def test_the_lower_panels_fold_down_to_their_tabs(window):

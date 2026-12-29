@@ -49,8 +49,8 @@ BELOW = ("runs", "scores", "check", "log", "messages")
 #: The height of those panels when a new user sees them.
 BELOW_HEIGHT = 230
 SETTINGS_WIDTH = 380
-#: In proportion. The lowest one also has the time labels.
-PLOT_HEIGHTS = {"temperature": 190, "error": 140, "rate": 140, "duty": 160}
+#: In proportion. The first one also has the bar with the segments.
+PLOT_HEIGHTS = {"temperature": 190, "error": 147, "rate": 147, "duty": 147}
 #: A panel with less content than this opens to its earlier height, not to this one.
 MIN_OPEN_HEIGHT = 40
 
@@ -151,8 +151,6 @@ class MainWindow(QMainWindow):
             plot = self.plots[kind.key]
             self._add_panel(kind.key, kind.title, plot, AREA, kind.unit, plot.bar)
         self.docks["settings"].installEventFilter(self)
-        self._label_timer = QTimer(self, interval=0, singleShot=True)
-        self._label_timer.timeout.connect(self._place_time_labels)
         for kind in KINDS:
             self.docks[kind.key].installEventFilter(self)
         self.runs = RunsPanel(bench, themes)
@@ -291,9 +289,6 @@ class MainWindow(QMainWindow):
         self._unfold(key)
 
     def eventFilter(self, watched, event) -> bool:
-        kinds = (QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show, QEvent.Type.Hide)
-        if event.type() in kinds:
-            self._label_timer.start()
         if event.type() == QEvent.Type.Resize and self.size() == self._sized:
             self._size_timer.start(0)
         return super().eventFilter(watched, event)
@@ -318,19 +313,6 @@ class MainWindow(QMainWindow):
             self._plot_heights |= {
                 dock.objectName(): dock.height() for dock in self._in_front(self.plots)
             }
-
-    def _place_time_labels(self) -> None:
-        """Label the time under a plot, unless another plot right below it does."""
-        docked = {d.objectName(): d.geometry() for d in self._in_front(self.plots)}
-        for key, plot in self.plots.items():
-            box = docked.get(key)
-            covered = box is not None and any(
-                other.top() > box.bottom()
-                and other.left() == box.left()
-                and other.width() == box.width()
-                for other in docked.values()
-            )
-            plot.set_time_labels(not covered)
 
     def _arrange(self) -> None:
         """The layout a new user sees."""

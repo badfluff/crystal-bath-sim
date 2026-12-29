@@ -426,12 +426,6 @@ class TimePlot(QWidget):
         if 1e-3 * self.kind.least_span <= hi - lo <= 1e5:
             self._change(by_hand=(lo, hi))
 
-    def set_time_labels(self, on: bool) -> None:
-        """Plots below each other need the labels only once."""
-        axis = self.view.getPlotItem().getAxis("bottom")
-        if axis.isVisible() != on:
-            (axis.show if on else axis.hide)()  # setVisible would leave its space empty
-
     def fit_height(self) -> None:
         """Set the vertical range. The rule is the same for every plot, see :class:`Scale`."""
         wanted = self.scale.by_hand or self._fitting()
