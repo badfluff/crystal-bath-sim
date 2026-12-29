@@ -44,7 +44,9 @@ Saving writes the file anew, which removes its comments. The window asks first.
 | Temperature | The bath (its true temperature at the probe) and the target, dashed |
 | Error | Bath minus target |
 | Cooling rate | Slope of the bath over 3 min, as in the main [score](metrics.md), and the target's slope, dashed. A real log and its replay use 10 min, because the sensor's rounding disturbs shorter windows, and start 5 min in |
-| Heater duty | Averaged over 10 min, or over 1% of a run shorter than 17 h |
+| Heater duty | **Controller output:** the duty the controller asked for at each decision, held until the next. **Heater on/off:** when the relay is on (100) and off (0). Choose one in the plot's title. |
+
+**About Heater on/off:** a relay turns 30% duty into 30% of each period on, then off. With a 2 s period, a run of hours looks like a solid block, so zoom in to a few minutes to see the pulses. The default `averaged` heater gives the bath the same energy evenly over each period, and the plot then shows how a relay would switch for that duty. Choose `slow_pwm` under Heater to simulate the switching itself. A real log has only the duty.
 
 - **Drag** over a plot to zoom in. A sideways drag selects a stretch of time for all plots, an up or down drag a height for that plot, and a diagonal drag both. **Esc** cancels it.
 - **Zoom back** (Backspace) undoes the last selection, one at a time.

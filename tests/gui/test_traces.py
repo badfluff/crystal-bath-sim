@@ -7,7 +7,7 @@ import pytest
 from helpers import ROOT
 
 from bathsim import api
-from bathsim.gui.traces import averaged, close_to_target, trace_of, trace_of_log
+from bathsim.gui.traces import close_to_target, held, trace_of, trace_of_log
 
 
 @pytest.fixture(scope="module")
@@ -70,9 +70,49 @@ def test_a_run_too_short_for_a_rate_still_has_a_trace():
     assert len(trace.lines["rate"].y) == 0 and np.isfinite(trace.lines["temperature"].y).all()
 
 
-def test_averaging_ignores_missing_values_and_keeps_a_constant():
-    t = np.arange(10.0)
-    y = np.full(10, 3.0)
-    y[0] = np.nan
-    assert averaged(t, y, 4) == pytest.approx(np.full(10, 3.0))
-    assert averaged(t, t, 2)[1:-1] == pytest.approx(t[1:-1])
+def test_a_held_signal_jumps_and_never_ramps():
+    t, y = held(np.array([0.0, 2, 4]), np.array([1.0, 0, 0.5]), 6)
+    assert t.tolist() == [0, 2, 2, 4, 4, 6] and y.tolist() == [1, 1, 0, 0, 0.5, 0.5]
+
+
+def test_the_duty_is_what_the_controller_asked_for(recipe):
+    result, trace = recipe
+    line, decided = trace.line("duty"), result.decisions
+    assert line.y[::2] == pytest.approx(100 * decided["duty"])
+    assert line.t_h[::2] == pytest.approx(decided["t"] / 3600)
+    assert (line.y[::2] == line.y[1::2]).all()
+
+
+@pytest.mark.parametrize("decide_on", ["period", "reading"])
+@pytest.mark.parametrize("controller", ["firmware_pid", "bang_bang"])
+def test_the_relay_switches_as_in_the_engine(decide_on, controller):
+    scn = api.Scenario.from_dict(
+        {
+            "controller": {"name": controller},
+            "actuator": {"name": "slow_pwm", "period_s": 5},
+            "setpoint": {"kind": "constant", "T_C": 30},
+            "sim": {"t_end_s": 1800, "record_dt_s": 0.1, "decide_on": decide_on},
+        }
+    )
+    result = api.simulate(scn)
+    trace = trace_of(result)
+    line = trace.line("relay")
+    assert set(line.y) == {0, 100} and trace.relay_note == ""
+    assert (np.diff(line.t_h) >= 0).all() and line.t_h[-1] == pytest.approx(trace.end_h)
+    known = result.t > result.decisions["t"][0]
+    # The value in force at a time is that of the last corner before it. Skip the jumps.
+    t = result.t[known]
+    corners = 3600 * line.t_h
+    clear = np.abs(corners[np.clip(np.searchsorted(corners, t), 0, len(corners) - 1)] - t) > 1e-3
+    clear &= np.abs(corners[np.clip(np.searchsorted(corners, t) - 1, 0, None)] - t) > 1e-3
+    drawn = line.y[np.searchsorted(corners, t, "right") - 1]
+    engine = result["u_cmd_W"][known] > 0
+    assert clear.mean() > 0.8
+    assert ((drawn > 0) == engine)[clear].all()
+
+
+def test_a_log_has_a_duty_but_no_relay():
+    log = api.load_log(ROOT / "data" / "logs" / "session_5.csv")
+    trace = trace_of_log(log)
+    assert trace.line("duty").y[::2] == pytest.approx(100 * log.duty, nan_ok=True)
+    assert len(trace.line("relay").y) == 0 and trace.relay_note
