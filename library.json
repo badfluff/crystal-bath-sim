@@ -1,0 +1,11 @@
+{
+  "name": "bathsim-controllers",
+  "version": "1.0.0",
+  "description": "Only for the ESP32 firmware (PlatformIO): the controller interface and the built-in controllers.",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": {
+    "includeDir": "engine/include",
+    "srcDir": "engine/controllers"
+  }
+}

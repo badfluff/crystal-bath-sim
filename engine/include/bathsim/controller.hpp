@@ -155,10 +155,17 @@ const ControllerApi* controller_api(const char* name, const char* doc) {
 }  // namespace detail
 }  // namespace bathsim
 
-// Makes a class loadable by the simulator. One per file, at the end. The firmware uses the class
-// directly, so there it does nothing.
-#ifdef ARDUINO
-#define BATHSIM_CONTROLLER(Class, name, doc)
+// Makes a class loadable. One per file, at the end.
+//
+// The simulator loads every file as its own library, so they can all use the same function name.
+// The firmware links several files into one program, so there each class gets its own function:
+// bathsim_controller_FirmwarePID() for the class FirmwarePID. BATHSIM_EMBEDDED chooses that form
+// on a PC too, for the firmware's tests.
+#if defined(ARDUINO) || defined(BATHSIM_EMBEDDED)
+#define BATHSIM_CONTROLLER(Class, name, doc)                       \
+    const bathsim::ControllerApi* bathsim_controller_##Class() {   \
+        return bathsim::detail::controller_api<Class>(name, doc);  \
+    }
 #else
 #ifdef _WIN32
 #define BATHSIM_EXPORT __declspec(dllexport)

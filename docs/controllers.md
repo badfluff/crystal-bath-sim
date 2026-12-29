@@ -2,6 +2,8 @@
 
 Controllers are written in C++, in one `.cpp` file each. The same file is written so that the ESP32 firmware can use it.
 
+The firmware (Rotary-Crystalizer repository) gets the built-in controllers in `engine/controllers/` from here, at a fixed commit. PlatformIO finds them through `library.json`.
+
 ## Try the example
 
 ```bash
