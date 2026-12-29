@@ -371,6 +371,8 @@ class MainWindow(QMainWindow):
             name = f"scale_option/{key}"
             plot.set_scale(Scale(option=prefs.value(name, False, type=bool)))
             plot.option.toggled.connect(partial(prefs.setValue, name))
+            plot.show_line(prefs.value(f"shown/{key}", plot.shown, type=str))
+            plot.chosen.connect(partial(prefs.setValue, f"shown/{key}"))
         self.heat_up_action.setChecked(prefs.value("ignore_heat_up", False, type=bool))
 
     # ---- menus and toolbar ---------------------------------------------------------------
@@ -577,7 +579,8 @@ class MainWindow(QMainWindow):
         """The plots that aren't closed, with the curves and ranges they have now."""
         kinds = [k for k in KINDS if not self.docks[k.key].isHidden()] or list(KINDS)
         scales = {key: plot.scale for key, plot in self.plots.items()}
-        export.save_picture(path, self.bench.name, self.curves(), kinds, self.axis, scales)
+        shown = {key: plot.shown for key, plot in self.plots.items()}
+        export.save_picture(path, self.bench.name, self.curves(), kinds, self.axis, scales, shown)
 
     def save_data(self, path: Path) -> None:
         """Every signal of the current run."""

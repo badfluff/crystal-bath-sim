@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 
@@ -14,8 +16,8 @@ NEAR_C = 0.25
 #: one, because the sensor's rounding disturbs short ones.
 RATE_WINDOW_MIN = api.MetricOptions().rate_window_min
 LOG_RATE_WINDOW_MIN = api.MetricOptions().sensor_rate_window_min
-#: Averaging window of the heater duty, in minutes. A short run gets a shorter one.
-DUTY_WINDOW_MIN = 10.0
+#: Times closer than this (seconds) count as equal.
+TINY_S = 1e-6
 
 
 @dataclass(frozen=True)
@@ -37,9 +39,21 @@ class Trace:
     #: The target, for the plots that have one: "temperature" and "rate".
     targets: dict[str, Line]
     phases: tuple[api.Phase, ...]
-    #: Windows of the duty and cooling-rate curves, in minutes.
-    duty_window_min: float
+    #: Window of the cooling-rate curve, in minutes.
     rate_window_min: float
+    #: Works out :attr:`relay`, which is large and rarely shown.
+    make_relay: Callable[[], Line]
+    #: What to know about that curve.
+    relay_note: str = ""
+
+    @cached_property
+    def relay(self) -> Line:
+        """The heater's on (100) and off (0). Empty if nothing says when it switched."""
+        return self.make_relay()
+
+    def line(self, key: str) -> Line:
+        """One of :attr:`lines`, or "relay"."""
+        return self.relay if key == "relay" else self.lines[key]
 
 
 def trace_of(result: api.SimResult) -> Trace:
@@ -48,9 +62,16 @@ def trace_of(result: api.SimResult) -> Trace:
     error = result["T_probe"] - result["setpoint"]
     near = close_to_target(t, error, result.phases)
     when, rate = api.cooling_rate(t, result["T_probe"], RATE_WINDOW_MIN, to_the_ends=True)
-    # A short run gets a shorter window, or the duty's quick changes would be averaged away.
-    window = min(DUTY_WINDOW_MIN, t[-1] / 60 / 100)
-    duty = 100 * averaged(t, result["duty"], 60 * window)
+    # The controller's own decisions, because the recorded points may lie further apart.
+    decided, duty = result.decisions["t"], result.decisions["duty"]
+    heater = result.meta["actuator_params"]
+
+    def percent(when: np.ndarray, y: np.ndarray) -> Line:
+        return Line(when / 3600, 100 * y, at_times(t, near, when))
+
+    note = ""
+    if result.meta["actuator"] == "averaged":
+        note = f"the simulation spreads it evenly over each {heater['period_s']:g} s"
     h = t / 3600
     return Trace(
         end_h=float(h[-1]),
@@ -58,15 +79,16 @@ def trace_of(result: api.SimResult) -> Trace:
             "temperature": Line(h, result["T_probe"], near),
             "error": Line(h, error, near),
             "rate": Line(when / 3600, rate, at_times(t, near, when)),
-            "duty": Line(h, duty, near),
+            "duty": percent(*held(decided, duty, t[-1])),
         },
         targets={
             "temperature": Line(h, result["setpoint"], near),
             "rate": _target_rate(result),
         },
         phases=result.phases,
-        duty_window_min=window,
         rate_window_min=RATE_WINDOW_MIN,
+        make_relay=lambda: percent(*switched(decided, duty, heater["period_s"], t[-1])),
+        relay_note=note,
     )
 
 
@@ -94,15 +116,16 @@ def _measured(
     if target is not None and np.isfinite(target).any():
         lines["error"] = _always(h, T - target)
         targets["temperature"] = _always(h, target)
-    window = min(DUTY_WINDOW_MIN, t[-1] / 60 / 100)
     if duty is not None:
-        lines["duty"] = _always(h, 100 * averaged(t, duty, 60 * window))
+        lines["duty"] = _always(*held(h, 100 * duty, h[-1]))
     # Evenly spaced, because the slope is a fit over a fixed time. A model that replays the log
     # gets the log's window, so that the two can be compared.
     even = np.arange(0.0, t[-1], 1.0)
     mid, rate = api.cooling_rate(even, np.interp(even, t, T), LOG_RATE_WINDOW_MIN)
     lines["rate"] = _always(mid / 3600, rate)
-    return Trace(float(h[-1]), lines, targets, (), window, LOG_RATE_WINDOW_MIN)
+    return Trace(
+        float(h[-1]), lines, targets, (), LOG_RATE_WINDOW_MIN, lambda: nothing, "not in a real log"
+    )
 
 
 def close_to_target(t: np.ndarray, error: np.ndarray, phases: tuple[api.Phase, ...]) -> np.ndarray:
@@ -134,15 +157,31 @@ def at_times(t: np.ndarray, flags: np.ndarray, when: np.ndarray) -> np.ndarray:
     return flags[np.clip(np.searchsorted(t, when), 0, len(t) - 1)]
 
 
-def averaged(t: np.ndarray, y: np.ndarray, window_s: float) -> np.ndarray:
-    """Mean over the window around each time. The ends use the part of the window they have."""
-    known = np.isfinite(y)
-    total = np.concatenate([[0.0], np.cumsum(np.where(known, y, 0.0))])
-    count = np.concatenate([[0], np.cumsum(known)])
-    start = np.searchsorted(t, t - window_s / 2, side="left")
-    stop = np.searchsorted(t, t + window_s / 2, side="right")
-    n = count[stop] - count[start]
-    return np.where(n > 0, (total[stop] - total[start]) / np.maximum(n, 1), np.nan)
+def held(t: np.ndarray, y: np.ndarray, end: float) -> tuple[np.ndarray, np.ndarray]:
+    """The corners of a signal that keeps each value until the next, and the last to ``end``."""
+    return np.append(np.repeat(t, 2)[1:], end), np.repeat(y, 2)
+
+
+def switched(
+    t: np.ndarray, duty: np.ndarray, period_s: float, end: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """The corners of a relay's on (1) and off (0): on for the first ``duty`` of every period.
+
+    ``duty`` holds from each time in ``t``, which may be partway through a period. The first
+    period starts at ``t[0]``. This is what the engine's ``slow_pwm`` heater does.
+    """
+    grid = t[0] + period_s * np.arange(np.ceil((end - t[0]) / period_s - TINY_S))
+    start = np.union1d(t, grid)
+    start = start[np.diff(start, prepend=-np.inf) > TINY_S]
+    d = duty[np.searchsorted(t, start + TINY_S, "right") - 1]
+    period = np.floor((start - t[0] + TINY_S) / period_s)
+    stop = np.append(start[1:], end)
+    off = np.clip(t[0] + (period + d) * period_s, start, stop)
+    # Without these two, a relay that stays off or on would still get a spike in every period.
+    on = off > start + TINY_S
+    ends_on = off > stop - TINY_S
+    y = np.column_stack([on, on, on & ends_on, on & ends_on])
+    return np.column_stack([start, off, off, stop]).ravel(), y.ravel().astype(float)
 
 
 def _always(t_h: np.ndarray, y: np.ndarray) -> Line:

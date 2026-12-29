@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from bathsim.gui.theme import Theme
 from bathsim.gui.traces import Line, Trace
+from bathsim.gui.widgets import ChoiceBox
 
 #: Pixels. Qt fills the outline of anything wider, which takes about 20 times as long.
 LINE_WIDTH = 1
@@ -44,13 +45,25 @@ class PlotKind:
     #: The checkbox in the title bar, if it has one, and the values it keeps in view.
     option: str = ""
     option_values: tuple[float, ...] = ()
+    #: The curves to choose from in the title bar, each with its name. Empty if there is only one,
+    #: which then has the plot's own key.
+    choices: tuple[tuple[str, str], ...] = ()
 
 
 KINDS = (
     PlotKind("temperature", "Temperature", "°C", 2, 1.0),
     PlotKind("error", "Error", "°C, bath minus target", 3, 0.1, "Keep zero in view", (0.0,)),
     PlotKind("rate", "Cooling rate", "°C/h", 3, 0.2),
-    PlotKind("duty", "Heater duty", "%", 1, 5.0, "0 to 100 %", (0.0, 100.0)),
+    PlotKind(
+        "duty",
+        "Heater duty",
+        "%",
+        1,
+        5.0,
+        "0 to 100 %",
+        (0.0, 100.0),
+        (("duty", "Controller output"), ("relay", "Heater on/off")),
+    ),
 )
 
 
@@ -284,11 +297,13 @@ class _TimeView(pg.ViewBox):
 class TimePlot(QWidget):
     """One plot. Its :attr:`bar` is for the panel's title bar.
 
-    The bar has the plot's checkbox, the values at the cursor, and a button that undoes a height
-    set by hand.
+    The bar has the plot's choice of curves, its checkbox, the values at the cursor, and a button
+    that undoes a height set by hand.
     """
 
     scale_changed = Signal(object)
+    #: The user chose another curve, see :attr:`PlotKind.choices`.
+    chosen = Signal(str)
 
     def __init__(
         self, kind: PlotKind, axis: TimeAxis, theme: Theme, line_width: float = LINE_WIDTH
@@ -297,6 +312,8 @@ class TimePlot(QWidget):
         self._line_width = line_width
         self.scale = Scale()
         self.kind = kind
+        #: Which line of a trace this plot shows.
+        self.shown = kind.key
         self._axis = axis
         self._theme = theme
         self._curves: dict[str, Curve] = {}
@@ -309,6 +326,11 @@ class TimePlot(QWidget):
         self.header.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.header.setMinimumWidth(1)  # a long line must not keep the panel from shrinking
 
+        self.choice = ChoiceBox()
+        self.choice.show_choice(list(kind.choices), self.shown)
+        self.choice.setSizeAdjustPolicy(ChoiceBox.SizeAdjustPolicy.AdjustToContents)
+        self.choice.setVisible(bool(kind.choices))
+        self.choice.chosen.connect(self._choose)
         self.option = QCheckBox(kind.option)
         self.option.setVisible(bool(kind.option))
         self.option.toggled.connect(lambda on: self._change(option=on, by_hand=None))
@@ -319,6 +341,7 @@ class TimePlot(QWidget):
         self.bar = QWidget()
         row = QHBoxLayout(self.bar)
         row.setContentsMargins(6, 0, 0, 0)
+        row.addWidget(self.choice)
         row.addWidget(self.option)
         row.addWidget(self.header, 1)
         row.addWidget(self.fit_button)
@@ -380,7 +403,7 @@ class TimePlot(QWidget):
                 item = pg.PlotDataItem(connect="finite", autoDownsampleFactor=1)
                 self._items[key] = item
                 self.view.addItem(item, ignoreBounds=True)
-            line = curve.trace.lines[self.kind.key]
+            line = curve.trace.line(self.shown)
             self._items[key].setData(line.t_h, line.y)
             self._items[key].setPen(self._pen(curve))
             self._items[key].setZValue(z / 100)
@@ -419,6 +442,19 @@ class TimePlot(QWidget):
         self.fit_height()
         self.scale_changed.emit(scale)
 
+    def show_line(self, key: str) -> None:
+        """Show another one of the plot's choices."""
+        if key == self.shown or key not in dict(self.kind.choices):
+            return
+        self.shown = key
+        self.choice.show_choice(list(self.kind.choices), key)
+        self.set_curves(self._curves)
+
+    def _choose(self, key: str) -> None:
+        self.show_line(key)
+        self._change(by_hand=None)
+        self.chosen.emit(key)
+
     def _change(self, **what) -> None:
         self.set_scale(replace(self.scale, **what))
 
@@ -439,7 +475,7 @@ class TimePlot(QWidget):
         """Every curve and target in view, with a small margin."""
         key = self.kind.key
         # The target is only drawn for the first curve.
-        lines = [c.trace.lines[key] for c in self._curves.values()]
+        lines = [c.trace.line(self.shown) for c in self._curves.values()]
         lines += [
             c.trace.targets[key] for c in list(self._curves.values())[:1] if key in c.trace.targets
         ]
@@ -549,7 +585,7 @@ class TimePlot(QWidget):
         if target is not None:
             parts.append(f"target {self._number(value_at(target, t_h, step=True))}")
         for curve in self._curves.values():
-            y = value_at(curve.trace.lines[self.kind.key], t_h)
+            y = value_at(curve.trace.line(self.shown), t_h)
             color = color_of(self._theme, curve.color)
             mark = f'<span style="color:{color}">■</span>'
             parts.append(f'{mark} <span style="color:{self._theme.text}">{self._number(y)}</span>')
@@ -557,19 +593,19 @@ class TimePlot(QWidget):
 
     def _note(self) -> str:
         dashed = {"temperature": "dashed: target", "rate": "dashed: target rate"}
-        parts = [window_note(self.kind, self._curves), dashed.get(self.kind.key, "")]
+        parts = [curve_note(self.shown, self._curves), dashed.get(self.kind.key, "")]
         return ", ".join(p for p in parts if p)
 
     def _number(self, y: float) -> str:
         return f"{y:.{self.kind.digits}f}" if np.isfinite(y) else "–"
 
 
-def window_note(kind: PlotKind, curves: Mapping[str, Curve]) -> str:
-    """How long a stretch of time each point of these curves stands for, if not an instant."""
+def curve_note(shown: str, curves: Mapping[str, Curve]) -> str:
+    """What to know about these curves: how a rate is measured, or how a relay is simulated."""
     traces = [c.trace for c in curves.values()]
-    if kind.key == "duty" and traces:
-        return f"averaged over {traces[0].duty_window_min:.2g} min"
-    if kind.key == "rate" and traces:
+    if shown == "relay":
+        return "; ".join(dict.fromkeys(t.relay_note for t in traces if t.relay_note))
+    if shown == "rate" and traces:
         # A real log and a simulated run differ.
         minutes = dict.fromkeys(f"{t.rate_window_min:g}" for t in traces)
         return f"slope over {' and '.join(minutes)} min"

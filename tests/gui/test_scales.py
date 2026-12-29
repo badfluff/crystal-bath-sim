@@ -122,6 +122,30 @@ def test_checkboxes_are_remembered(app, window, prefs):
     delete(again)
 
 
+# ---- controller output or relay ---------------------------------------------------------
+
+
+def test_the_heater_plot_shows_the_output_or_the_relay(app, window, prefs, tmp_path):
+    plot = window.plots["duty"]
+    trace = window.bench.run.trace
+    drawn = next(iter(plot._items.values()))
+    assert plot.shown == "duty" and window.plots["error"].choice.isHidden()
+    assert len(drawn.getOriginalDataset()[1]) == len(trace.line("duty").y)
+    plot.set_scale(Scale(by_hand=(0, 5)))
+    plot.choice.setCurrentIndex(1)
+    plot.choice.activated.emit(1)
+    assert plot.shown == "relay" and plot.scale.by_hand is None
+    assert set(drawn.getOriginalDataset()[1]) == {0, 100}
+    assert height(plot)[0] <= 0 and height(plot)[1] >= 100
+    window.save_picture(tmp_path / "relay.png")
+    window.close()
+    again = make_window(app, prefs)
+    assert again.plots["duty"].shown == "relay"
+    assert again.plots["duty"].choice.currentText() == "Heater on/off"
+    again.close()
+    delete(again)
+
+
 # ---- room --------------------------------------------------------------------------------
 
 
